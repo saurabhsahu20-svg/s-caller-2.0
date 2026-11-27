@@ -38,7 +38,9 @@ Do not use an outbound Telecom call to a real number, call an emergency number, 
 | Cold background process | With no active call, put the app in the background and kill that background process. Verify that it is absent before generating the next incoming call. The system must recreate it and present the call. A force-stop is a different condition. |
 | Decline | Tapping the app's Decline control removes that exact virtual incoming call. |
 
-If a secure PIN is used, record that the keyguard is actually locked before the call and remains locked underneath the call screen. A screen-off observation by itself must not be reported as proof of secure-keyguard behavior. Record an unlocked heads-up-notification case separately if it is exercised; a posted notification alone does not prove that a banner was visually shown.
+The harness installs and verifies a nonempty PIN during setup, then requires user 0's live TrustManager `deviceLocked=true` and window-policy `showing=true` before, during, and after each call. Android 17 omits the older window-policy `secure` dump field; missing TrustManager data still fails the check. PIN verification is never performed during a call. A screen-off observation by itself is insufficient proof of a secure lock. [7][8]
+
+Record an unlocked heads-up-notification case separately if it is exercised; a posted notification alone does not prove that a banner was visually shown.
 
 ## Evidence and failure handling
 
@@ -56,3 +58,5 @@ These tests do not establish carrier connectivity, emergency behavior, microphon
 4. [Android emulator hardware and graphics acceleration](https://developer.android.com/studio/run/emulator-acceleration)
 5. [Android emulator command-line startup](https://developer.android.com/studio/run/emulator-commandline)
 6. [Android emulator console and telephony emulation](https://developer.android.com/studio/run/emulator-console)
+7. [AOSP lock-settings credential verification](https://android.googlesource.com/platform/frameworks/base/+/master/services/core/java/com/android/server/locksettings/LockSettingsShellCommand.java)
+8. [AOSP TrustManager locked-state computation and diagnostics](https://android.googlesource.com/platform/frameworks/base/+/master/services/core/java/com/android/server/trust/TrustManagerService.java)

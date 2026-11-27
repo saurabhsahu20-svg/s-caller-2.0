@@ -52,6 +52,22 @@ def parse_keyguard(text: str) -> dict[str, str]:
     return result
 
 
+def parse_device_locked(text: str, user_id: int = 0) -> bool | None:
+    """Read exactly the selected user's TrustManager state, never another profile.
+
+    TrustManagerService.dumpUser prints this on the user header. For the current
+    full user, deviceLocked is derived from a secure credential, showing keyguard,
+    and absence of trust/biometric unlock. Missing data remains unknown and fails
+    the test; it is not inferred from screen state or an installed PIN alone.
+    """
+    header = re.compile(r'^\s*User\s+"[^\"]*"\s+\(id=' + str(user_id) + r'[,)]')
+    for line in text.splitlines():
+        if header.search(line):
+            match = re.search(r"\bdeviceLocked=(1|0|true|false)\b", line)
+            return match.group(1) in ("1", "true") if match else None
+    return None
+
+
 def bounds(node: ET.Element) -> tuple[int, int, int, int] | None:
     match = re.fullmatch(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", node.get("bounds", ""))
     if not match:
@@ -85,6 +101,9 @@ class Harness:
         self.output.mkdir(parents=True, exist_ok=True)
         self.guard_passed = False
         self.pin_set = False
+        self.pin_verified = False
+        self.logcat_process = None
+        self.logcat_stream = None
         self.stage = "preflight"
         self.record = {
             "started_at": utc_now(), "serial": serial, "package": PACKAGE,
@@ -153,7 +172,18 @@ class Harness:
         return None
 
     def keyguard(self) -> dict[str, str]:
-        return parse_keyguard(self.shell("dumpsys", "window", "policy"))
+        state = parse_keyguard(self.shell("dumpsys", "window", "policy"))
+        locked = parse_device_locked(self.shell("dumpsys", "trust"), user_id=0)
+        state["credentialVerified"] = "true" if self.pin_verified else "false"
+        state["deviceLocked"] = "unknown" if locked is None else str(locked).lower()
+        return state
+
+    def secure_locked(self, state: dict[str, str]) -> bool:
+        # Android 17 no longer includes secure= in the window-policy dump. Require
+        # independent credential proof plus the live TrustManager locked state.
+        # A contradictory secure=false on releases that still dump it also fails.
+        return (self.pin_set and self.pin_verified and state.get("showing") == "true"
+                and state.get("deviceLocked") == "true" and state.get("secure") != "false")
 
     def is_resumed(self, component: str) -> bool:
         data = self.shell("dumpsys", "activity", "activities")
@@ -218,6 +248,8 @@ class Harness:
             ("window-policy.txt", ("shell", "dumpsys", "window", "policy")),
             ("activities.txt", ("shell", "dumpsys", "activity", "activities")),
             ("power.txt", ("shell", "dumpsys", "power")),
+            ("trust.txt", ("shell", "dumpsys", "trust")),
+            ("lock-settings.txt", ("shell", "dumpsys", "lock_settings")),
             ("gsm.txt", ("emu", "gsm", "list")),
         ):
             try:
@@ -240,9 +272,18 @@ class Harness:
         if self.shell("getprop", "ro.kernel.qemu").strip() != "1":
             raise CheckFailure("Refusing mutations: ro.kernel.qemu is not 1", "environment")
         self.guard_passed = True
+        if self.shell("am", "get-current-user").strip() != "0":
+            raise CheckFailure("Disposable emulator must be running owner user 0", "environment")
         self.observe("device", {name: self.shell("getprop", name).strip() for name in (
             "ro.build.version.release", "ro.build.version.sdk", "ro.build.fingerprint", "ro.product.model")})
         self.shell("logcat", "-c")
+        # Stream from the start: a late snapshot alone can lose launch/call events
+        # when a fresh system image fills its ring buffers with background noise.
+        self.logcat_stream = self.output.joinpath("live-logcat.txt").open("wb")
+        self.logcat_process = subprocess.Popen(
+            [self.adb, "-s", self.serial, "logcat", "-v", "threadtime"],
+            stdout=self.logcat_stream, stderr=subprocess.STDOUT,
+        )
         if "package:" not in self.shell("pm", "path", PACKAGE, check=False):
             raise CheckFailure("Preview APK has not been installed", "environment")
         self.shell("settings", "put", "system", "screen_off_timeout", "600000")
@@ -277,12 +318,24 @@ class Harness:
         texts = {node.get("text") for node in tree.iter("node") if node.get("package") == PACKAGE}
         if not {"Recents", "Contacts", "Keypad", "Settings"}.issubset(texts):
             raise CheckFailure("Main app tabs were not visible after launch")
+        if "Unable to load" in texts:
+            raise CheckFailure("Main app displayed a data-loading error despite granted permissions")
         self.checkpoint("01-main", xml)
         self.passed("app_launch_and_default_dialer_setup")
         result = self.shell("locksettings", "set-pin", "--user", "0", TEST_PIN)
         if "Pin set" not in result:
             raise CheckFailure(f"Could not establish fresh emulator test PIN: {result}", "environment")
         self.pin_set = True
+        # This is setup-only verification. Do not authenticate during either call.
+        # AOSP rejects a nonempty --old credential when the user has no secure lock;
+        # verify never calls keyguard dismissal. Fresh live locked state is checked
+        # independently before, during, and after each call through dumpsys trust.
+        verified = self.shell("locksettings", "verify", "--old", TEST_PIN, "--user", "0")
+        self.output.joinpath("pin-credential-verification.txt").write_text(verified)
+        if "Lock credential verified successfully" not in verified:
+            raise CheckFailure("Emulator test PIN was not independently verified", "environment")
+        self.pin_verified = True
+        self.observe("credential_verification", {"user_id": 0, "verified": True, "method": "locksettings verify with nonempty test PIN during setup"})
 
     def sleep_locked(self, name: str):
         self.shell("input", "keyevent", "KEYCODE_SLEEP")
@@ -290,7 +343,7 @@ class Harness:
             state = self.keyguard()
             power = self.shell("dumpsys", "power")
             asleep = bool(re.search(r"\bmWakefulness=(?:Asleep|Dozing)\b", power))
-            return state if state.get("showing") == "true" and state.get("secure") == "true" and asleep else None
+            return state if self.secure_locked(state) and asleep else None
         state = self.expect("secure keyguard showing with screen asleep", locked, category="environment")
         self.observe(name, state)
         self.checkpoint(name)
@@ -307,7 +360,7 @@ class Harness:
         if not any(value.endswith(number[-10:]) for value in observed_numbers):
             raise CheckFailure(f"Incoming UI did not display the expected virtual caller {number}")
         locked = self.keyguard()
-        if locked.get("showing") != "true" or locked.get("secure") != "true":
+        if not self.secure_locked(locked):
             raise CheckFailure("Incoming call screen unexpectedly removed the secure keyguard")
         power = self.shell("dumpsys", "power")
         if not re.search(r"\bmWakefulness=Awake\b", power):
@@ -328,8 +381,8 @@ class Harness:
         self.tap("End call")
         self.expect("End call disconnecting the virtual call", lambda: self.call_state(NUMBERS[0]) is None)
         self.expect("call screen closing after hang-up", lambda: not self.is_resumed(CALL))
-        if self.keyguard().get("showing") != "true":
-            raise CheckFailure("Keyguard no longer showing after the locked call ended")
+        if not self.secure_locked(self.keyguard()):
+            raise CheckFailure("Secure device lock was not preserved after the locked call ended")
         self.checkpoint("05-ended-call")
         self.passed("end_call_button_disconnects_and_preserves_keyguard")
 
@@ -350,8 +403,8 @@ class Harness:
         self.tap("Decline")
         self.expect("Decline removing the virtual incoming call", lambda: self.call_state(NUMBERS[1]) is None)
         self.expect("call screen closing after rejection", lambda: not self.is_resumed(CALL))
-        if self.keyguard().get("showing") != "true":
-            raise CheckFailure("Keyguard no longer showing after declining the locked call")
+        if not self.secure_locked(self.keyguard()):
+            raise CheckFailure("Secure device lock was not preserved after declining the locked call")
         self.checkpoint("08-declined-call")
         self.passed("decline_button_rejects_virtual_call_and_preserves_keyguard")
         crash_log = self.shell("logcat", "-b", "crash", "-d", check=False)
@@ -363,7 +416,7 @@ class Harness:
         if self.guard_passed:
             self.checkpoint("99-final")
             for suffix, args in (
-                ("logcat.txt", ("logcat", "-d", "-v", "threadtime", "-t", "4000")),
+                ("logcat.txt", ("logcat", "-d", "-v", "threadtime")),
                 ("telecom.txt", ("dumpsys", "telecom")),
                 ("notifications.txt", ("dumpsys", "notification", "--noredact")),
                 ("package-final.txt", ("dumpsys", "package", PACKAGE)),
@@ -384,6 +437,15 @@ class Harness:
                 except CheckFailure as error:
                     cleanup_errors.append(str(error))
             self.record["cleanup_errors"] = cleanup_errors
+        if self.logcat_process is not None:
+            self.logcat_process.terminate()
+            try:
+                self.logcat_process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.logcat_process.kill()
+                self.logcat_process.wait(timeout=5)
+        if self.logcat_stream is not None:
+            self.logcat_stream.close()
         self.record["finished_at"] = utc_now()
         self.output.joinpath("summary.json").write_text(json.dumps(self.record, indent=2) + "\n", encoding="utf-8")
 

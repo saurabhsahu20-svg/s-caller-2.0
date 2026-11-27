@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.scaller.premium.data.ContactEntry
 import com.scaller.premium.data.ContactStore
 import com.scaller.premium.data.RecentCall
+import com.scaller.premium.data.deviceQuery
 import com.scaller.premium.setup.*
 import com.scaller.premium.telecom.CallController
 import com.scaller.premium.telecom.DialerAccount
@@ -176,11 +177,11 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, appear
         dataError = null
         if (destination == Destination.CONTACTS && access.contacts) {
             loading = true
-            runCatching { ContactStore.contacts(context) }.onSuccess { contacts = it }.onFailure { dataError = "Contacts could not be loaded. Check permission and try again." }
+            deviceQuery { ContactStore.contacts(context) }.onSuccess { contacts = it; dataError = null }.onFailure { dataError = "Contacts could not be loaded. Check permission and try again." }
             loading = false
         } else if (destination == Destination.RECENTS && access.history) {
             loading = true
-            runCatching { ContactStore.recentCalls(context) }.onSuccess { recents = it }.onFailure { dataError = "Call history could not be loaded. Check permission and try again." }
+            deviceQuery { ContactStore.recentCalls(context) }.onSuccess { recents = it; dataError = null }.onFailure { dataError = "Call history could not be loaded. Check permission and try again." }
             loading = false
         } else { loading = false; if (!access.contacts) contacts = emptyList(); if (!access.history) recents = emptyList() }
     }
