@@ -1,6 +1,7 @@
 package com.scaller.premium.telecom
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -136,8 +137,7 @@ internal class IncomingCallFeatures(private val context: Context) : SensorEventL
         // Cancel both pending and playing speech before asking Telecom to silence ringing.
         onRingerSilenced()
         try {
-            val telecom = context.getSystemService(TelecomManager::class.java) ?: return
-            if (telecom.defaultDialerPackage == context.packageName) telecom.silenceRinger()
+            silenceAsDefaultDialer()
         } catch (_: SecurityException) {
             CallController.message("Flip to silence needs S Caller to be the default Phone app.")
         } catch (_: RuntimeException) {
@@ -146,6 +146,17 @@ internal class IncomingCallFeatures(private val context: Context) : SensorEventL
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    // The public TelecomManager contract permits the default dialer as an alternative
+    // to privileged MODIFY_PHONE_STATE. The SDK permission annotation cannot express
+    // that role check. Keep the live role guard here; the caller handles a role-loss race.
+    // https://developer.android.com/reference/android/telecom/TelecomManager#silenceRinger()
+    @SuppressLint("MissingPermission")
+    private fun silenceAsDefaultDialer() {
+        val telecom = context.getSystemService(TelecomManager::class.java) ?: return
+        if (telecom.defaultDialerPackage != context.packageName) throw SecurityException("Default Phone role required")
+        telecom.silenceRinger()
+    }
 
     private fun speechEnvironmentAllows(): Boolean = try {
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED &&
