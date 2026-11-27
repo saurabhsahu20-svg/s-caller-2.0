@@ -301,6 +301,16 @@ class Harness:
         return (self.pin_set and self.pin_verified and state.get("showing") == "true"
                 and state.get("deviceLocked") == "true" and state.get("secure") != "false")
 
+    def wait_secure_locked(self, observation: str):
+        # A busy framework can briefly return an empty trust dump after a call.
+        # Retry fresh reads; never infer lock from missing data or relock it here.
+        started = time.monotonic()
+        def verified():
+            state = self.keyguard()
+            return state if self.secure_locked(state) else None
+        state = self.expect("strict secure keyguard proof after call closure", verified, timeout=20)
+        self.observe(observation, {"keyguard": state, "seconds_until_verified": round(time.monotonic() - started, 2)})
+
     def is_resumed(self, component: str) -> bool:
         data = self.shell("dumpsys", "activity", "activities")
         for line in data.splitlines():
@@ -517,8 +527,7 @@ class Harness:
         self.tap("End call")
         self.expect("End call removing the same Telecom call", lambda: self.call_state(NUMBERS[0]) == "REMOVED")
         self.expect("call screen closing after hang-up", lambda: not self.is_resumed(CALL))
-        if not self.secure_locked(self.keyguard()):
-            raise CheckFailure("Secure device lock was not preserved after the locked call ended")
+        self.wait_secure_locked("after_end_keyguard")
         self.checkpoint("05-ended-call")
         self.passed("end_call_button_disconnects_and_preserves_keyguard")
 
@@ -539,8 +548,7 @@ class Harness:
         self.tap("Decline")
         self.expect("Decline removing the same Telecom incoming call", lambda: self.call_state(NUMBERS[1]) == "REMOVED")
         self.expect("call screen closing after rejection", lambda: not self.is_resumed(CALL))
-        if not self.secure_locked(self.keyguard()):
-            raise CheckFailure("Secure device lock was not preserved after declining the locked call")
+        self.wait_secure_locked("after_decline_keyguard")
         self.checkpoint("08-declined-call")
         self.passed("decline_button_rejects_virtual_call_and_preserves_keyguard")
         crash_log = self.shell("logcat", "-b", "crash", "-d", check=False)
