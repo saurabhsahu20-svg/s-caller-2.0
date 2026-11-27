@@ -1,0 +1,63 @@
+name: Build S Caller APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Compile, test, lint and package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK 37.0
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmdline-tools;20.0"
+          "$ANDROID_HOME/cmdline-tools/20.0/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0"
+      - name: Build and verify preview APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+      - name: Name and verify installable APK
+        run: |
+          mkdir -p delivery
+          cp app/build/outputs/apk/debug/app-debug.apk delivery/S-Caller-Premium-2.0.0-preview.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose delivery/S-Caller-Premium-2.0.0-preview.apk
+          cd delivery
+          sha256sum S-Caller-Premium-2.0.0-preview.apk > SHA256SUMS.txt
+      - name: Downloadable preview APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: S-Caller-Premium-APK
+          path: delivery/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Verification reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-reports
+          path: |
+            app/build/reports/tests/
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.xml
+          if-no-files-found: ignore
+          retention-days: 14

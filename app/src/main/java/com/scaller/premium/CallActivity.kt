@@ -1,0 +1,343 @@
+package com.scaller.premium
+
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.scaller.premium.telecom.CallController
+import com.scaller.premium.telecom.CallInfo
+import com.scaller.premium.telecom.CallNotifications
+import com.scaller.premium.telecom.CallStatus
+import com.scaller.premium.telecom.CallUiState
+import com.scaller.premium.telecom.primaryCall
+import com.scaller.premium.ui.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
+
+/** Receives only our internal call notification intents; Telecom owns the real calls. */
+class CallActivity : ComponentActivity() {
+    private var preferredId by mutableStateOf<String?>(null)
+    private var initialKeypad by mutableStateOf(false)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(true)
+        else {
+            @Suppress("DEPRECATION")
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+        }
+        consumeIntent(intent)
+        setContent {
+            val preference = getSharedPreferences("premium_preferences", 0).getString("appearance", "dark") ?: "dark"
+            SCallerTheme(preference) { CallScreen(this, preferredId, initialKeypad) }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeIntent(intent)
+    }
+
+    override fun onPause() {
+        CallController.state.value.calls.forEach { CallController.stopDtmf(it.id) }
+        super.onPause()
+    }
+
+    private fun consumeIntent(intent: Intent?) {
+        preferredId = intent?.getStringExtra(CallNotifications.EXTRA_CALL_ID)
+        initialKeypad = intent?.getBooleanExtra("show_dialpad", false) == true
+        if (intent?.action == CallNotifications.ACTION_ANSWER) {
+            preferredId?.let(CallController::answer)
+            // Do not replay an Answer action after an activity recreation.
+            intent.action = null
+        }
+        // Have the wake attribute ready before Activity resume, not only after Compose draws.
+        setIncomingScreenOn(CallController.state.value.calls.any { it.state == CallStatus.RINGING })
+    }
+
+    fun setIncomingScreenOn(incoming: Boolean) {
+        if (Build.VERSION.SDK_INT >= 27) setTurnScreenOn(incoming)
+        else {
+            @Suppress("DEPRECATION")
+            if (incoming) window.addFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeypad: Boolean) {
+    val state by CallController.state.collectAsStateWithLifecycle()
+    var preferredId by rememberSaveable { mutableStateOf(requestedId) }
+    val primary = state.calls.primaryCall(preferredId)
+    var keypad by rememberSaveable { mutableStateOf(initialKeypad) }
+    var hadCall by rememberSaveable { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val colors = MaterialTheme.colorScheme
+    SideEffect { WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+        isAppearanceLightStatusBars = colors.background.red > .5f
+        isAppearanceLightNavigationBars = colors.background.red > .5f
+    } }
+    LaunchedEffect(requestedId) { preferredId = requestedId }
+    LaunchedEffect(initialKeypad) { if (initialKeypad) keypad = true }
+    LaunchedEffect(state.calls.isEmpty()) {
+        if (state.calls.isNotEmpty()) hadCall = true
+        else {
+            // A recreated process may be rebinding to Telecom; give its call callbacks time to arrive.
+            delay(if (hadCall) 300 else 2500)
+            if (CallController.state.value.calls.isEmpty()) activity.finish()
+        }
+    }
+    LaunchedEffect(primary?.state) { activity.setIncomingScreenOn(primary?.state == CallStatus.RINGING) }
+    LaunchedEffect(state.message) {
+        state.message?.let { snackbar.showSnackbar(it); CallController.clearMessage() }
+    }
+    DisposableEffect(primary?.id) { onDispose { primary?.id?.let(CallController::stopDtmf) } }
+
+    Scaffold(containerColor = colors.background, snackbarHost = { SnackbarHost(snackbar) }) { insets ->
+        if (primary == null) {
+            Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator(); Spacer(Modifier.height(18.dp)); Text(if (hadCall) "Call ended" else "Opening call controls…", color = colors.onSurfaceVariant) }
+            }
+        } else {
+            Column(
+                Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("S CALLER", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    if (!primary.accountLabel.isNullOrBlank()) Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
+                        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { SIcon(Symbol.SIM, Modifier.size(15.dp), colors.onSurfaceVariant); Spacer(Modifier.width(6.dp)); Text(primary.accountLabel.orEmpty(), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant) }
+                    }
+                }
+                Spacer(Modifier.height(30.dp))
+                StatusBadge(primary)
+                Spacer(Modifier.height(24.dp))
+                CallerPortrait(primary)
+                Spacer(Modifier.height(24.dp))
+                Text(primary.displayName.ifBlank { primary.number.ifBlank { "Unknown caller" } }, style = MaterialTheme.typography.headlineLarge.copy(fontSize = 34.sp, lineHeight = 41.sp), textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (primary.number.isNotBlank() && primary.number != primary.displayName) {
+                    Spacer(Modifier.height(8.dp)); Text(primary.number, style = MaterialTheme.typography.titleLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(callDescription(primary), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                if (state.calls.size > 1) {
+                    Spacer(Modifier.height(22.dp))
+                    state.calls.filter { it.id != primary.id && it.state != CallStatus.DISCONNECTED }.forEach { other ->
+                        OtherCallCard(other, selectable = primary.state != CallStatus.RINGING) { preferredId = other.id; if (other.state == CallStatus.HOLDING) CallController.setHeld(other.id, false) }
+                    }
+                }
+                Spacer(Modifier.height(32.dp))
+                if (primary.state == CallStatus.RINGING) {
+                    if (state.calls.any { it.id != primary.id && it.state == CallStatus.ACTIVE }) {
+                        Text("Answering may place your current call on hold.", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(20.dp))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        CallAction("Decline", Symbol.END_CALL, DeclineRed) { CallController.reject(primary.id) }
+                        CallAction("Answer", Symbol.PHONE, AcceptGreen) { CallController.answer(primary.id) }
+                    }
+                } else {
+                    val connected = primary.state == CallStatus.ACTIVE || primary.state == CallStatus.HOLDING
+                    val controlsEnabled = primary.state !in setOf(CallStatus.DISCONNECTED, CallStatus.DISCONNECTING)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        ToggleControl("Mute", Symbol.MIC, state.muted, controlsEnabled) { CallController.setMuted(!state.muted) }
+                        ToggleControl("Keypad", Symbol.KEYPAD, keypad, primary.state == CallStatus.ACTIVE) { keypad = true }
+                        ToggleControl("Speaker", Symbol.VOLUME, state.speaker, controlsEnabled && state.canUseSpeaker) { CallController.setSpeaker(!state.speaker) }
+                    }
+                    if (connected && primary.canHold) {
+                        Spacer(Modifier.height(20.dp))
+                        ToggleControl(if (primary.state == CallStatus.HOLDING) "Resume" else "Hold", Symbol.HOLD, primary.state == CallStatus.HOLDING) { CallController.setHeld(primary.id, primary.state != CallStatus.HOLDING) }
+                    }
+                    Spacer(Modifier.height(30.dp))
+                    CallAction("End call", Symbol.END_CALL, DeclineRed, controlsEnabled) { CallController.disconnect(primary.id) }
+                }
+                Spacer(Modifier.height(28.dp))
+                Text("Mobile network call", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
+
+    if (keypad && primary != null && primary.state == CallStatus.ACTIVE) {
+        InCallKeypad(primary.id) { keypad = false; CallController.stopDtmf(primary.id) }
+    }
+    if (primary?.requiresAccountSelection == true) {
+        AlertDialog(
+            onDismissRequest = { CallController.disconnect(primary.id) },
+            title = { Text("Choose a calling SIM") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (primary.availableAccounts.isEmpty()) Text("No calling SIM is available. Check your SIM settings and try again.")
+                    primary.availableAccounts.forEach { account ->
+                        OutlinedButton(onClick = { CallController.selectPhoneAccount(primary.id, account.handle) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                            SIcon(Symbol.SIM, color = colors.primary); Spacer(Modifier.width(12.dp)); Text(account.label)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { CallController.disconnect(primary.id) }) { Text("Cancel call") } },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun InCallKeypad(callId: String, onClose: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val owner = LocalLifecycleOwner.current
+    val digits = remember(callId) { Channel<Char>(Channel.BUFFERED) }
+    var entered by rememberSaveable(callId) { mutableStateOf("") }
+    LaunchedEffect(callId, owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                for (digit in digits) {
+                    // Preserve every IVR digit even when the user types faster than the tone duration.
+                    CallController.playDtmf(callId, digit)
+                    try { delay(160) } finally { CallController.stopDtmf(callId) }
+                    delay(60)
+                }
+            } finally {
+                CallController.stopDtmf(callId)
+                while (digits.tryReceive().isSuccess) { /* Never replay queued digits after pause. */ }
+            }
+        }
+    }
+    DisposableEffect(callId) { onDispose { digits.close(); CallController.stopDtmf(callId) } }
+    ModalBottomSheet(onDismissRequest = onClose, containerColor = colors.surface) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("In-call keypad", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f)); IconButton(onClick = onClose) { SIcon(Symbol.CLOSE, description = "Close keypad") } }
+            Text(entered.ifBlank { "Enter digits" }, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.headlineMedium, color = if (entered.isEmpty()) colors.onSurfaceVariant else colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            listOf("123", "456", "789", "*0#").forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    row.forEach { digit -> OutlinedButton(onClick = {
+                        if (digits.trySend(digit).isSuccess) entered = (entered + digit).takeLast(32)
+                    }, modifier = Modifier.weight(1f).padding(vertical = 5.dp).height(58.dp), shape = RoundedCornerShape(18.dp)) { Text(digit.toString(), fontSize = 26.sp) } }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun StatusBadge(call: CallInfo) {
+    val text = when (call.state) {
+        CallStatus.RINGING -> "INCOMING CALL"
+        CallStatus.DIALING, CallStatus.CONNECTING -> "CALLING"
+        CallStatus.ACTIVE -> "CONNECTED"
+        CallStatus.HOLDING -> "ON HOLD"
+        CallStatus.DISCONNECTING, CallStatus.DISCONNECTED -> "ENDING CALL"
+        CallStatus.OTHER -> "CALL IN PROGRESS"
+    }
+    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(20.dp)) { Text(text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer) }
+}
+
+@Composable
+private fun CallerPortrait(call: CallInfo) {
+    val animatedAlpha = if (call.state == CallStatus.RINGING) {
+        val transition = rememberInfiniteTransition(label = "Incoming ring")
+        transition.animateFloat(.15f, .6f, infiniteRepeatable(tween(1700), RepeatMode.Reverse), label = "Ring visibility").value
+    } else .22f
+    Box(Modifier.size(156.dp).border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = animatedAlpha), CircleShape).background(Brush.radialGradient(listOf(MaterialTheme.colorScheme.primary.copy(alpha = .15f), Color.Transparent)), CircleShape), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(138.dp).border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .18f), CircleShape), contentAlignment = Alignment.Center) { ContactAvatar(call.displayName, call.photoUri, 120.dp) }
+    }
+}
+
+@Composable
+private fun callDescription(call: CallInfo): String {
+    val now by produceState(System.currentTimeMillis(), call.id, call.state) { while (call.state == CallStatus.ACTIVE || call.state == CallStatus.HOLDING) { value = System.currentTimeMillis(); delay(1000) } }
+    return when (call.state) {
+        CallStatus.RINGING -> "Tap Answer to connect"
+        CallStatus.DIALING -> "Dialing…"
+        CallStatus.CONNECTING -> "Connecting…"
+        CallStatus.ACTIVE, CallStatus.HOLDING -> {
+            if (call.connectTimeMillis <= 0) if (call.state == CallStatus.HOLDING) "On hold" else "Connected"
+            else {
+                val seconds = ((now - call.connectTimeMillis).coerceAtLeast(0) / 1000)
+                val duration = if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60) else "%d:%02d".format(seconds / 60, seconds % 60)
+                if (call.state == CallStatus.HOLDING) "On hold · $duration" else duration
+            }
+        }
+        CallStatus.DISCONNECTED -> "Call ended"
+        CallStatus.DISCONNECTING -> "Ending…"
+        CallStatus.OTHER -> "Waiting for your network"
+    }
+}
+
+@Composable
+private fun OtherCallCard(call: CallInfo, selectable: Boolean, onSelect: () -> Unit) {
+    if (selectable) OutlinedButton(onClick = onSelect, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(14.dp)) {
+        OtherCallContent(call, selectable = true)
+    } else Surface(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) { OtherCallContent(call, selectable = false) }
+    }
+}
+
+@Composable
+private fun RowScope.OtherCallContent(call: CallInfo, selectable: Boolean) {
+    SIcon(Symbol.PHONE, color = MaterialTheme.colorScheme.primary)
+    Column(Modifier.weight(1f).padding(horizontal = 12.dp), horizontalAlignment = Alignment.Start) {
+        Text(call.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(if (call.state == CallStatus.HOLDING) if (selectable) "On hold · tap to resume" else "On hold" else if (call.state == CallStatus.ACTIVE) "Current call" else "Another call", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (selectable) SIcon(Symbol.CHEVRON, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+private fun CallAction(label: String, symbol: Symbol, background: Color, enabled: Boolean = true, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        FilledIconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(80.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = background, contentColor = Color.White)) { SIcon(symbol, Modifier.size(32.dp), Color.White, label) }
+        Spacer(Modifier.height(12.dp)); Text(label, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+private fun ToggleControl(label: String, symbol: Symbol, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(min = 76.dp)) {
+        FilledIconToggleButton(checked = selected, onCheckedChange = { onClick() }, enabled = enabled, modifier = Modifier.size(64.dp), colors = IconButtonDefaults.filledIconToggleButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, checkedContainerColor = MaterialTheme.colorScheme.primaryContainer)) {
+            SIcon(symbol, Modifier.size(26.dp), if (enabled) if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f), label)
+        }
+        Spacer(Modifier.height(9.dp)); Text(label, style = MaterialTheme.typography.labelLarge, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}

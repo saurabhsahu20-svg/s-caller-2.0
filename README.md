@@ -1,1 +1,71 @@
-# s-caller-2.0
+# S Caller Premium
+
+A fresh, native Android phone app with an AMOLED black and electric blue interface. The first version focuses on showing incoming calls reliably through Android Telecom, rather than trying to display a generic overlay over other apps.
+
+**Version:** 2.0.0 preview · **Android:** 8.0+ (API 26) · **Target SDK:** Android 17 / API 37 · **Package for testing:** `com.scaller.premium.preview`.
+
+This is a new implementation, not a patched copy of the old S Caller APK. It installs alongside the old app. The old app's private data and signing key are not reused.
+
+## Download an APK from this repository
+
+1. Open **Actions → Build S Caller APK**.
+2. Open the latest successful run (green check).
+3. Under **Artifacts**, download **S-Caller-Premium-APK**. You must be signed into GitHub to download workflow artifacts.
+4. Extract the ZIP and install `S-Caller-Premium-2.0.0-preview.apk` on your phone. If Android asks, allow installation from the browser or file manager that you used.
+5. Open **S Caller Premium**, choose it as the default Phone app, and use its Setup screen to allow call notifications and the full-screen call permission when Android offers it.
+6. Follow [the device test plan](docs/DEVICE_TEST_PLAN.md) before relying on this preview as your everyday phone app.
+
+If a workflow is red, it did not produce a verified APK. Open the failed step instead of downloading an older build and assuming it contains the latest changes. Manual builds can be started using **Actions → Build S Caller APK → Run workflow**.
+
+### Preview signing
+
+The workflow creates a debug-signed APK for personal testing. It does not publish a store release or use the old app's signing key. A fresh GitHub runner may use a different debug certificate; a later preview can require uninstalling the previous **Premium preview** first. This does not require uninstalling the old S Caller app. A production release needs an owner-controlled signing key stored outside the repository and completed device acceptance testing.
+
+## Implemented scope
+
+- Default Phone role request and a real `InCallService` bound by Android Telecom.
+- Incoming and ongoing call notifications, with answer/decline/hang-up actions tied to the specific call.
+- Full-screen incoming-call activity when Android allows it; heads-up call notification when Android chooses that presentation.
+- Incoming, outgoing and ongoing call screens; mute, speaker, hold/resume and DTMF keypad where supported by the call.
+- Multiple calls tracked separately so that a stale notification cannot act on a different call.
+- Device contacts and recent call history, with permission-aware loading.
+- Outgoing calls through `TelecomManager.placeCall`; account selection when multiple calling accounts are available.
+- A setup screen that reports actual default-phone, notification and full-screen status.
+
+Contacts and call details stay on the device. The app has no internet permission, ad SDK, analytics, cloud database, call recording or online reverse-number lookup. Unknown callers show their actual available number; names and pictures come from local contacts or Telecom, not an external caller database.
+
+## Incoming-call design
+
+Android binds `SCallInCallService` for the selected default phone app. Each call receives an app-local ID, its own callbacks and notification actions. A high-importance call notification includes a full-screen intent. Android decides whether to show the full-screen activity or a heads-up notification; the app does not repeatedly force activities from the background or dismiss the lock screen.
+
+The platform remains responsible for ringtone audio (`IN_CALL_SERVICE_RINGING=false`). The UI service is exported only behind the system `BIND_INCALL_SERVICE` permission. Call controls and notification receivers are private. Revoked role/permissions and unavailable call capabilities are handled as explicit states.
+
+**Compilation and automated checks do not prove physical-device calling reliability.** In particular, Motorola firmware, SIM/carrier behavior, Bluetooth and Android's notification settings need the tests in [DEVICE_TEST_PLAN.md](docs/DEVICE_TEST_PLAN.md). Emergency calling remains handled by the platform; never place a real emergency call just to test this app.
+
+## Build locally
+
+Requirements: JDK 17, Android SDK platform **37.0**, build tools **36.0.0**, and internet access for the initial Gradle dependency download.
+
+```bash
+sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+```
+
+Set the Android SDK location in `local.properties` (`sdk.dir=/absolute/path/to/android-sdk`) or use the usual Android SDK environment configuration. Do not commit `local.properties`.
+
+On Windows use `gradlew.bat`.
+
+The project pins AGP 9.1.1, Gradle 9.3.1, the built-in Kotlin 2.2.10 toolchain and Compose compiler 2.2.10. See [Android compatibility notes](docs/ANDROID_COMPATIBILITY.md) for the official documentation and the SDK 37.0 package distinction.
+
+## Development layout
+
+- `app/src/main/java/com/scaller/premium/telecom/`: Telecom lifecycle, call identity, notifications and controls.
+- `app/src/main/java/com/scaller/premium/ui/`: Compose design system and screens.
+- `MainActivity.kt`: app navigation, setup and dial intents.
+- `CallActivity.kt`: incoming and ongoing call presentation.
+- `.github/workflows/android.yml`: build, tests, lint, signature verification and APK artifact.
+- `docs/`: compatibility rationale, device tests and verified build status.
+
+## License
+
+The existing repository's Apache License 2.0 is preserved in [LICENSE](LICENSE).

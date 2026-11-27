@@ -1,0 +1,90 @@
+# S Caller Premium: device acceptance checklist
+
+**Initial status: device tests not run.** Do not mark these as passed based only on source review, unit tests, emulator screenshots, or a successful APK build.
+
+Primary device requested: Motorola Edge 60 Pro, user-reported Android 17. Use a second ordinary phone and agreed test contacts. Do not place real emergency calls to test this application.
+
+## Record the exact test environment
+
+| Field | Value to record |
+| --- | --- |
+| App version, commit, and APK SHA-256 | |
+| Device model and Android build number | |
+| Android version / API level | |
+| SIM providers and which slots are active | |
+| Current default phone app | |
+| Notification permission | |
+| Incoming call channel enabled and importance | |
+| Full-screen intent access | |
+| Lock-screen privacy setting | |
+| Battery mode, DND mode, Bluetooth device | |
+| Test date and tester | |
+
+Before a test session, keep a path back to the original Phone app in Android's Default Apps settings. End test calls and restore the intended settings after the session. A new build with a different signing key may require uninstalling the previous test package; this affects that package's local settings.
+
+## First-use and permission checks
+
+| ID | Action | Expected result |
+| --- | --- | --- |
+| S1 | Install, open, decline the default phone role. | App stays usable for setup; it does not claim to control calls. No crash or repeated prompt loop. |
+| S2 | Grant the default phone role. | System confirms S Caller Premium; setup refreshes after returning. |
+| S3 | Deny Contacts. | Keypad and incoming calls still work. Contacts screen explains access; unknown caller shows number. |
+| S4 | Deny call-log access. | Recents shows a permission explanation, not a crash, empty fabricated history, or stale private data. |
+| S5 | Deny outgoing-call permission, then press Call. | No unauthorized call. Clear recovery path. |
+| S6 | Disable notifications, reduce incoming channel importance, or deny full-screen access individually. | Setup reports the actual blocking setting. App respects the setting and offers a system-settings link. |
+| S7 | Switch the default phone app away, then return. | Setup reflects lost role; app no longer claims to handle incoming calls. |
+
+## Incoming-call visibility: critical gate
+
+Run I1-I6 with a saved contact and an unsaved number. Record observed time from ring to visible UI. Repeat the normal locked/background paths at least five times to catch intermittent failures.
+
+| ID | Initial condition / action | Expected result |
+| --- | --- | --- |
+| I1 | App open; ordinary incoming call. | Correct caller and actionable incoming UI; Answer/Decline each work on their own separate test calls. |
+| I2 | Another app is visible; incoming call. | A heads-up call notification or permitted call UI appears. It is not necessary to force full-screen over an unlocked app. |
+| I3 | Home screen; incoming call. | Call is visible and controls operate. |
+| I4 | Screen off and device locked. | With effective call notification/full-screen access enabled, incoming UI appears over the lock screen, without unlocking the phone. |
+| I5 | Lock screen on; answer, then end the call. | Call controls work. Device remains locked afterward; contacts/history cannot be entered without the normal unlock. |
+| I6 | Swipe app from Recents before incoming call. | Telecom can bind the service; call is visible. No requirement to keep the launcher activity open. |
+| I7 | Kill an idle background process using a developer test device, then call. | System rebind reconstructs real calls; no permanently empty in-call screen. Distinguish this from force-stop. |
+| I8 | Explicitly force-stop, then reopen app before call. | Setup refreshes, service works after reopening. Record OS behavior before reopening separately; do not promise force-stop survival. |
+| I9 | Caller hangs up before Answer is pressed. | UI dismisses or shows ended; stale Answer action cannot answer a later call. |
+| I10 | Incoming call ends, then another arrives immediately. | The second call is visible and has its own actions. No reuse of old caller/action state. |
+| I11 | Let a call go unanswered, then open Recents. | Accurate system call history; any missed-call notification shown matches the actual event. |
+| I12 | Ring with DND/silent mode set deliberately. | Behavior follows system policy, with no app attempt to override the user's mode. |
+
+## Active calls and multiple calls
+
+| ID | Action | Expected result |
+| --- | --- | --- |
+| C1 | Place a call from keypad, contact, and recent entry. | Correct number reaches Android Telecom; active UI displays current state. |
+| C2 | Open a `tel:` link in another app. | Keypad is prefilled; it does not place a call without user action. |
+| C3 | Toggle mute. | Remote tester confirms microphone state; UI reflects real mute state. |
+| C4 | Toggle speaker twice. | Audio changes to speaker and back to an available non-speaker route; no UI/audio mismatch. |
+| C5 | Connect/disconnect wired or Bluetooth audio during a call. | Call continues, actual route is reflected, unavailable routes do not cause a crash. |
+| C6 | Use keypad during an IVR test call. | Digits reach the IVR; release/cancel does not leave a tone playing. |
+| C7 | Hold/resume when carrier supports it. | State follows Telecom confirmation. Unsupported hold is not offered as working. |
+| C8 | Accept or reject a waiting second call. | Action affects the correct call; the other call remains represented and controllable. |
+| C9 | End one of two calls. | Remaining call stays visible; service notification is not removed prematurely. |
+| C10 | Use each enabled SIM/account for outgoing and incoming calls. | Correct account selection/label; no fixed SIM assumption. |
+| C11 | Reopen call screen from its ongoing notification, rotate, and press Back. | No duplicate call screen, state reset, or accidental hang-up. |
+| C12 | Remove SIM, use airplane mode, or attempt a carrier-rejected ordinary number. | System failure is presented honestly; app remains responsive and clears ended state. |
+
+## Presentation, privacy, and robustness
+
+- Test 200% font scale, large display size, portrait and landscape. Caller details and call controls remain accessible and do not overlap system navigation.
+- With TalkBack, verify button labels and current mute/hold/speaker states. Touch targets must remain usable.
+- Verify light/dark appearance where offered, high contrast, and readable status labels.
+- Use a long name, international number, no contact photo, unavailable photo URI, and withheld number. There must be a readable fallback without a main-thread stall.
+- From an incoming screen over the keyguard, try every navigation control. Only call controls should be accessible until normal unlock.
+- Run a long ordinary call; watch for freezes, repeated alert sounds, unnecessary screen wakeups, and repeated relaunches.
+- Reboot, unlock once, and make an ordinary incoming call. Verify the default role and notification configuration survive normally.
+- Inspect emergency routing in code and with an approved emulator/test harness only. Do not dial a live emergency number for QA.
+
+## Capturing a failure
+
+Record the test ID, exact time, initial lock/background state, expected versus actual result, and app commit. A short recording from another device is helpful for a screen-off failure. If collecting Android logs, keep only the relevant time interval and redact phone numbers, contact names, and unrelated app activity before sharing.
+
+The release gate is a successful APK build plus passed critical incoming-call tests on the actual phone. Any failed call visibility or wrong-call action test blocks a claim that this version fixes the reported issue. A failure should produce a small reproducible test case and a targeted change, followed by the affected tests again.
+
+Platform reference: [InCallService and default dialer responsibilities](https://developer.android.com/reference/android/telecom/InCallService), [full-screen intent controls](https://developer.android.com/about/versions/14/behavior-changes-14#secure-fsi), and [notification permission behavior](https://developer.android.com/develop/ui/compose/notifications/notification-permission). The cases above are the project's acceptance procedures; they are not reported test results.
