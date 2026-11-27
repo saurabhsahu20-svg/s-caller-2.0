@@ -28,7 +28,7 @@ The workflow creates a debug-signed APK for personal testing. It does not publis
 - Full-screen incoming-call activity when Android allows it; heads-up call notification when Android chooses that presentation.
 - Incoming, outgoing and ongoing call screens; mute, speaker, hold/resume and DTMF keypad where supported by the call.
 - Multiple calls tracked separately so that a stale notification cannot act on a different call.
-- Device contacts and recent call history, with permission-aware loading.
+- Device contacts and recent call history, with permission-aware loading (up to 2,000 contact-number rows and the latest 200 calls in this preview).
 - Outgoing calls through `TelecomManager.placeCall`; account selection when multiple calling accounts are available.
 - A setup screen that reports actual default-phone, notification and full-screen status.
 
