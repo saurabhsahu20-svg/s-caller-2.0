@@ -16,6 +16,16 @@ RINGING = (
     "cap=[ sup_hld mutsep_cnfdis_cnf !v2a spd_aud], prop=[]], voip=false"
 )
 
+# Actual new conference parent from API37 run46049690448. Its children retain
+# their original TC@3/TC@4 IDs; only the connection-service parent uses a UUID.
+CONFERENCE_ID = "4935c21a-e14e-4932-9e68-3aab9b823658"
+CONFERENCE_PARENT = (
+    "    [Call id=4935c21a-e14e-4932-9e68-3aab9b823658, state=ACTIVE, "
+    "tpac=ComponentInfo{com.android.phone/com.android.services.telephony.TelephonyConnectionService}, "
+    "1, UserHandle{0}, cmgr=null, handle=null, vidst=A, childs(2), has_parent(false), "
+    "cap=[ hld sup_hld mut mng_cnf], prop=[]], voip=false"
+)
+
 
 def dump(current="", boundary="  mCallAudioManager:"):
     return (
@@ -71,6 +81,20 @@ class LiveTelecomParserTest(unittest.TestCase):
             self.assertEqual(calls[key]["children"], "0")
             self.assertEqual(calls[key]["has_parent"], "true")
 
+    def test_actual_uuid_conference_parent_preserves_original_child_ids(self):
+        children = [RINGING.replace("TC@1", f"TC@{i}").replace("state=RINGING", "state=ACTIVE")
+                    .replace("*********01", f"*********0{i}").replace("has_parent(false)", "has_parent(true)")
+                    for i in (3, 4)]
+        calls = parse_live_calls(dump("\n".join([CONFERENCE_PARENT, *children])))
+        self.assertEqual(set(calls), {CONFERENCE_ID, "TC@3", "TC@4"})
+        self.assertEqual(calls[CONFERENCE_ID]["state"], "ACTIVE")
+        self.assertEqual(calls[CONFERENCE_ID]["children"], "2")
+        self.assertEqual(calls[CONFERENCE_ID]["has_parent"], "false")
+        self.assertEqual(calls[CONFERENCE_ID]["connection_service"], TELEPHONY_SERVICE)
+        for child_id in ("TC@3", "TC@4"):
+            self.assertEqual(calls[child_id]["state"], "ACTIVE")
+            self.assertEqual(calls[child_id]["has_parent"], "true")
+
     def test_missing_malformed_or_truncated_sections_fail_closed(self):
         fixtures = (
             "", "Error dumping service telecom", RINGING,
@@ -84,6 +108,10 @@ class LiveTelecomParserTest(unittest.TestCase):
             dump(RINGING.replace("has_parent(false),", "")),
             dump(RINGING.replace("cap=[ sup_hld mutsep_cnfdis_cnf !v2a spd_aud],", "")),
             dump(RINGING + "\n" + RINGING),
+            dump(CONFERENCE_PARENT.replace(CONFERENCE_ID, CONFERENCE_ID[:-1])),
+            dump(CONFERENCE_PARENT.replace(CONFERENCE_ID, CONFERENCE_ID.replace("4935", "ZZZZ"))),
+            dump(CONFERENCE_PARENT.replace(CONFERENCE_ID, "unrecognized-call-id")),
+            dump(CONFERENCE_PARENT + "\n" + CONFERENCE_PARENT),
             dump(boundary="Historical Events:"),
             dump() + "CallsManager:\n  mCalls:\n  mCallAudioManager:\n",
         )

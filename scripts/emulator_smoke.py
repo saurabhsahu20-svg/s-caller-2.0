@@ -30,6 +30,9 @@ NUMBERS = ("15551230001", "15551230002", "15551230003", "15551230004")
 TEST_PIN = "246810"
 REMOTE_XML = "/sdcard/scaller-smoke-window.xml"
 TELEPHONY_SERVICE = "com.android.phone/com.android.services.telephony.TelephonyConnectionService"
+# Telecom assigns TC@ IDs to ordinary calls; a connection-service conference
+# may retain a canonical UUID, as observed in the real API37 conference dump.
+TELECOM_CALL_ID = r"(?:TC@[0-9]+|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"
 
 
 class CheckFailure(RuntimeError):
@@ -210,7 +213,7 @@ def parse_live_calls(text: str) -> dict[str, dict[str, str]]:
             return calls
         entry = line.strip()
         fields = {
-            "id": re.search(r"^\[Call id=(TC@\d+),", entry),
+            "id": re.search(r"^\[Call id=(" + TELECOM_CALL_ID + r"),", entry),
             "state": re.search(r", state=([A-Z_]+),", entry),
             "connection_service": re.search(r", tpac=(ComponentInfo\{[^}]+\}|null),", entry),
             "handle": re.search(r", handle=([^,]+),", entry),
