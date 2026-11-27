@@ -1,0 +1,12 @@
+{
+  "status": "passed",
+  "started_at": "2026-11-27T15:57:15.505559+00:00",
+  "runner": "com.scaller.premium.preview.test/androidx.test.runner.AndroidJUnitRunner",
+  "serial": "emulator-5554",
+  "android_sdk": "37",
+  "scope": "Gesture callbacks and SMS composer intents; no real calls or messages are sent",
+  "tests": 10,
+  "passed_status_records": 10,
+  "shell_exit_code": 0,
+  "finished_at": "2026-11-27T15:58:27.406874+00:00"
+}

@@ -21,11 +21,15 @@ If a workflow is red, it did not produce a verified APK. Open the failed step in
 
 The workflow creates a debug-signed APK for personal testing. It does not publish a store release or use the old app's signing key. A fresh GitHub runner may use a different debug certificate; a later preview can require uninstalling the previous **Premium preview** first. This does not require uninstalling the old S Caller app. A production release needs an owner-controlled signing key stored outside the repository and completed device acceptance testing.
 
+The chat-delivered **2.1.0** preview has a different signer from the previous chat-delivered 2.0.x previews. If one of those is installed, uninstall that **S Caller Premium preview** before installing 2.1.0, then restore the default Phone selection and app permissions. See [the build report](docs/BUILD_STATUS.md) for exact APK and certificate fingerprints.
+
 ### Runtime incoming-call checks
 
 After compilation, the workflow installs that run's exact APK in a clean Android 17 emulator. The call test exercises the real Android Telecom callbacks using virtual modem calls: locked-screen Answer/End Call, then incoming-call visibility and Decline after the app's background process is killed. It saves screenshots, UI hierarchies, system diagnostics and a machine-readable result in the **Android-17-call-smoke-evidence** artifact.
 
 The workflow also runs Compose gesture tests and Android SMS-intent checks before the call tests. The app and instrumentation APK are built together so their signatures match. Gesture checks use callbacks and SMS checks intercept launch intents; they do not place real outgoing calls or send messages. See [the current build report](docs/BUILD_STATUS.md) for actual results. The [2.0.2 baseline report](docs/BUILD_2.0.2.md) remains available separately.
+
+**Verified for 2.1.0:** all 10 gesture/SMS tests and all 7 incoming-call checks passed in [run 46028820766](https://github.com/saurabhsahu20-svg/s-caller-2.0/actions/runs/46028820766), alongside 13 JVM tests and the build/lint gates.
 
 These tests refuse physical devices and do not place real phone calls. Their result must be read from the workflow run; merely adding the test does not mean it passed. See [the emulator test plan](docs/EMULATOR_TEST_PLAN.md). Motorola device and carrier testing remains a separate acceptance gate.
 
