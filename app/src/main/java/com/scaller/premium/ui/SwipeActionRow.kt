@@ -55,6 +55,7 @@ fun SwipeActionRow(
     onMessage: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    swipeEnabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val currentOnCall by rememberUpdatedState(onCall)
@@ -82,18 +83,21 @@ fun SwipeActionRow(
         modifier.fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .onSizeChanged { widthPx = it.width }
-            .pointerInput(enabled, widthPx, minimumThreshold, maximumThreshold) {
+            .pointerInput(enabled, swipeEnabled, widthPx, minimumThreshold, maximumThreshold) {
                 if (!enabled || widthPx == 0) return@pointerInput
                 var armedDirection = 0
                 try {
                     detectHorizontalDragGestures(
                         onDragStart = {
                             dragDistance = 0f
-                            dragging = true
+                            dragging = swipeEnabled
                             armedDirection = 0
                         },
                         onHorizontalDrag = { change, amount ->
                             change.consume()
+                            // Even with the shortcut switched off, consume a horizontal
+                            // drag after slop so its release cannot become a row tap/call.
+                            if (!swipeEnabled) return@detectHorizontalDragGestures
                             // Keep the true distance even when the drawing reaches its limit,
                             // so pulling back to the origin always cancels the pending action.
                             dragDistance += amount

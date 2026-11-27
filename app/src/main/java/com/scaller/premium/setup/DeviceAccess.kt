@@ -1,9 +1,11 @@
 package com.scaller.premium.setup
 
 import android.Manifest
+import android.app.Activity
 import android.app.NotificationManager
 import android.app.role.RoleManager
 import android.content.Context
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -66,3 +68,23 @@ fun fullScreenSettings(context: Context): Intent = if (Build.VERSION.SDK_INT >= 
 } else notificationSettings(context)
 
 fun applicationSettings(context: Context) = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+
+/** Opens the phone's own SIM/network controls; available screens differ between manufacturers. */
+fun openSimNetworkSettings(context: Context): Result<Unit> {
+    val actions = listOf(Settings.ACTION_WIRELESS_SETTINGS, Settings.ACTION_NETWORK_OPERATOR_SETTINGS, Settings.ACTION_SETTINGS)
+    for (action in actions) {
+        try {
+            val intent = Intent(action)
+            if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            return Result.success(Unit)
+        } catch (_: ActivityNotFoundException) {
+            // Try the next public Android settings screen.
+        } catch (_: SecurityException) {
+            // A managed phone may block individual settings activities.
+        } catch (_: RuntimeException) {
+            // OEM implementations can omit a settings destination.
+        }
+    }
+    return Result.failure(IllegalStateException("Open your phone's Settings, then Network & internet or SIMs."))
+}

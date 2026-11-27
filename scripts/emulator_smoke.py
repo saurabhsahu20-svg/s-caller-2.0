@@ -443,8 +443,10 @@ class Harness:
         self.expect("main app activity", lambda: self.is_resumed(MAIN))
         tree, xml = self.expect("main screen hierarchy", self.dump_ui, category="automation")
         texts = {node.get("text") for node in tree.iter("node") if node.get("package") == PACKAGE}
-        if not {"Recents", "Contacts", "Keypad", "Settings"}.issubset(texts):
+        if not {"Recents", "Contacts", "Keypad", "Favorites"}.issubset(texts):
             raise CheckFailure("Main app tabs were not visible after launch")
+        if control(tree, "Settings") is None:
+            raise CheckFailure("Main app did not expose the clickable Settings gear")
         if "Unable to load" in texts:
             raise CheckFailure("Main app displayed a data-loading error despite granted permissions")
         self.checkpoint("01-main", xml)

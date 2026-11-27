@@ -16,7 +16,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-enum class Symbol { PHONE, END_CALL, KEYPAD, CONTACTS, RECENTS, SETTINGS, SEARCH, CLOSE, CHECK, SHIELD, VOLUME, MIC, HOLD, BACKSPACE, PLUS, CHEVRON, SIM, BELL, LOCK, ARROW_BACK, INCOMING, OUTGOING, MISSED, MESSAGE }
+enum class Symbol { PHONE, END_CALL, KEYPAD, CONTACTS, RECENTS, SETTINGS, SEARCH, CLOSE, CHECK, SHIELD, VOLUME, MIC, HOLD, BACKSPACE, PLUS, CHEVRON, SIM, BELL, LOCK, ARROW_BACK, INCOMING, OUTGOING, MISSED, MESSAGE, STAR, STAR_FILLED, CAMERA, WHATSAPP, TELEGRAM, FLIP, HAND }
 
 /** Small original vector drawings, so the APK does not ship a large icon pack. */
 @Composable
@@ -60,6 +60,34 @@ fun SIcon(symbol: Symbol, modifier: Modifier = Modifier, color: Color = Material
                 Symbol.MESSAGE -> {
                     drawPath(Path().apply { moveTo(5f, 3f); lineTo(19f, 3f); quadraticBezierTo(22f, 3f, 22f, 6f); lineTo(22f, 15f); quadraticBezierTo(22f, 18f, 19f, 18f); lineTo(9f, 18f); lineTo(3f, 22f); lineTo(3f, 17f); quadraticBezierTo(2f, 16f, 2f, 14f); lineTo(2f, 6f); quadraticBezierTo(2f, 3f, 5f, 3f); close() }, color, style = line)
                     ln(7f, 8f, 17f, 8f); ln(7f, 12f, 14f, 12f)
+                }
+                Symbol.STAR, Symbol.STAR_FILLED -> {
+                    val star = Path().apply {
+                        moveTo(12f, 2f); lineTo(15f, 8.4f); lineTo(22f, 9.3f); lineTo(17f, 14.2f)
+                        lineTo(18.3f, 21.2f); lineTo(12f, 17.8f); lineTo(5.7f, 21.2f); lineTo(7f, 14.2f)
+                        lineTo(2f, 9.3f); lineTo(9f, 8.4f); close()
+                    }
+                    if (symbol == Symbol.STAR_FILLED) drawPath(star, color) else drawPath(star, color, style = line)
+                }
+                Symbol.CAMERA -> {
+                    drawPath(Path().apply { moveTo(3f, 7f); lineTo(7f, 7f); lineTo(9f, 4f); lineTo(15f, 4f); lineTo(17f, 7f); lineTo(21f, 7f); lineTo(21f, 20f); lineTo(3f, 20f); close() }, color, style = line)
+                    drawCircle(color, 4f, Offset(12f, 13f), style = line)
+                }
+                Symbol.WHATSAPP -> {
+                    drawPath(Path().apply { moveTo(4.1f, 17.2f); cubicTo(-1f, 10f, 4f, 2f, 12f, 2f); cubicTo(25f, 2f, 25f, 22f, 12f, 22f); quadraticBezierTo(8f, 22f, 5.6f, 20f); lineTo(2f, 22f); close() }, color, style = line)
+                    drawPath(Path().apply { moveTo(8f, 7f); lineTo(10f, 7f); lineTo(11f, 10f); lineTo(9.5f, 11f); quadraticBezierTo(11f, 14f, 13.4f, 14.5f); lineTo(14.5f, 13f); lineTo(17f, 14f); lineTo(17f, 16f); cubicTo(12f, 19f, 5f, 11f, 8f, 7f) }, color, style = line)
+                }
+                Symbol.TELEGRAM -> {
+                    drawPath(Path().apply { moveTo(2f, 10.3f); lineTo(22f, 3f); lineTo(18.3f, 22f); lineTo(11f, 16.2f); lineTo(7.5f, 19f); lineTo(7.5f, 13f); close() }, color, style = line)
+                    ln(7.5f, 13f, 17.5f, 7f); ln(11f, 16.2f, 17.5f, 7f)
+                }
+                Symbol.FLIP -> {
+                    drawRoundRect(color, Offset(7f, 3f), Size(10f, 18f), androidx.compose.ui.geometry.CornerRadius(2f), style = line)
+                    ln(10f, 18f, 14f, 18f); drawArc(color, 95f, 155f, false, Offset(1f, 5f), Size(22f, 14f), style = line)
+                    ln(1.5f, 14f, 1f, 19f); ln(1f, 19f, 6f, 18f)
+                }
+                Symbol.HAND -> {
+                    drawPath(Path().apply { moveTo(7f, 13f); lineTo(7f, 4f); cubicTo(7f, 1f, 11f, 1f, 11f, 4f); lineTo(11f, 10f); lineTo(18f, 11f); quadraticBezierTo(21f, 11.5f, 21f, 15f); lineTo(19f, 22f); lineTo(9f, 22f); lineTo(3f, 15f); cubicTo(1f, 12f, 4f, 10f, 7f, 13f) }, color, style = line)
                 }
             }
         }

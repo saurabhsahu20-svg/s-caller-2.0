@@ -40,11 +40,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.scaller.premium.data.AppPreferences
 import com.scaller.premium.telecom.CallController
 import com.scaller.premium.telecom.CallInfo
 import com.scaller.premium.telecom.CallNotifications
 import com.scaller.premium.telecom.CallStatus
 import com.scaller.premium.telecom.CallUiState
+import com.scaller.premium.telecom.AudioOutputType
 import com.scaller.premium.telecom.primaryCall
 import com.scaller.premium.ui.*
 import kotlinx.coroutines.delay
@@ -65,8 +67,13 @@ class CallActivity : ComponentActivity() {
         }
         consumeIntent(intent)
         setContent {
-            val preference = getSharedPreferences("premium_preferences", 0).getString("appearance", "dark") ?: "dark"
-            SCallerTheme(preference) { CallScreen(this, preferredId, initialKeypad) }
+            val preferences = remember { AppPreferences(this) }
+            var settings by remember { mutableStateOf(preferences.snapshot()) }
+            DisposableEffect(preferences) {
+                val subscription = preferences.observe { settings = preferences.snapshot() }
+                onDispose { subscription.close() }
+            }
+            SCallerTheme(settings.appearance) { CallScreen(this, preferredId, initialKeypad, settings.keypadHand) }
         }
     }
 
@@ -105,11 +112,12 @@ class CallActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeypad: Boolean) {
+private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeypad: Boolean, keypadHand: String) {
     val state by CallController.state.collectAsStateWithLifecycle()
     var preferredId by rememberSaveable { mutableStateOf(requestedId) }
     val primary = state.calls.primaryCall(preferredId)
     var keypad by rememberSaveable { mutableStateOf(initialKeypad) }
+    var choosingAudio by rememberSaveable { mutableStateOf(false) }
     var hadCall by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val colors = MaterialTheme.colorScheme
@@ -128,6 +136,9 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
         }
     }
     LaunchedEffect(primary?.state) { activity.setIncomingScreenOn(primary?.state == CallStatus.RINGING) }
+    LaunchedEffect(primary?.id, primary?.state) {
+        if (primary == null || primary.state in setOf(CallStatus.RINGING, CallStatus.DISCONNECTING, CallStatus.DISCONNECTED)) choosingAudio = false
+    }
     LaunchedEffect(state.message) {
         state.message?.let { snackbar.showSnackbar(it); CallController.clearMessage() }
     }
@@ -182,7 +193,13 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         ToggleControl("Mute", Symbol.MIC, state.muted, controlsEnabled) { CallController.setMuted(!state.muted) }
                         ToggleControl("Keypad", Symbol.KEYPAD, keypad, primary.state == CallStatus.ACTIVE) { keypad = true }
-                        ToggleControl("Speaker", Symbol.VOLUME, state.speaker, controlsEnabled && state.canUseSpeaker) { CallController.setSpeaker(!state.speaker) }
+                        val selectedOutput = state.availableAudioOutputs.firstOrNull { it.id == state.selectedAudioOutputId }
+                        ToggleControl("Audio", Symbol.VOLUME, selectedOutput != null && selectedOutput.type != AudioOutputType.EARPIECE,
+                            controlsEnabled && state.availableAudioOutputs.isNotEmpty()) { choosingAudio = true }
+                    }
+                    state.availableAudioOutputs.firstOrNull { it.id == state.selectedAudioOutputId }?.let { output ->
+                        Text(output.label, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(top = 12.dp), textAlign = TextAlign.Center)
                     }
                     if (connected && primary.canHold) {
                         Spacer(Modifier.height(20.dp))
@@ -199,7 +216,30 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
     }
 
     if (keypad && primary != null && primary.state == CallStatus.ACTIVE) {
-        InCallKeypad(primary.id) { keypad = false; CallController.stopDtmf(primary.id) }
+        InCallKeypad(primary.id, keypadHand) { keypad = false; CallController.stopDtmf(primary.id) }
+    }
+    if (choosingAudio && primary != null && primary.state !in setOf(CallStatus.RINGING, CallStatus.DISCONNECTING, CallStatus.DISCONNECTED)) {
+        AlertDialog(
+            onDismissRequest = { choosingAudio = false },
+            title = { Text("Call audio") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (state.availableAudioOutputs.isEmpty()) Text("No audio outputs are available yet. Please try again.")
+                    state.availableAudioOutputs.forEach { output ->
+                        val selected = output.id == state.selectedAudioOutputId
+                        OutlinedButton(
+                            onClick = { choosingAudio = false; CallController.selectAudioOutput(output.id) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        ) {
+                            RadioButton(selected = selected, onClick = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(output.label, modifier = Modifier.weight(1f), textAlign = TextAlign.Start)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { choosingAudio = false }) { Text("Done") } },
+        )
     }
     if (primary?.requiresAccountSelection == true) {
         AlertDialog(
@@ -223,7 +263,7 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun InCallKeypad(callId: String, onClose: () -> Unit) {
+private fun InCallKeypad(callId: String, keypadHand: String, onClose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val owner = LocalLifecycleOwner.current
     val digits = remember(callId) { Channel<Char>(Channel.BUFFERED) }
@@ -248,11 +288,14 @@ private fun InCallKeypad(callId: String, onClose: () -> Unit) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("In-call keypad", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f)); IconButton(onClick = onClose) { SIcon(Symbol.CLOSE, description = "Close keypad") } }
             Text(entered.ifBlank { "Enter digits" }, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.headlineMedium, color = if (entered.isEmpty()) colors.onSurfaceVariant else colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            listOf("123", "456", "789", "*0#").forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    row.forEach { digit -> OutlinedButton(onClick = {
-                        if (digits.trySend(digit).isSuccess) entered = (entered + digit).takeLast(32)
-                    }, modifier = Modifier.weight(1f).padding(vertical = 5.dp).height(58.dp), shape = RoundedCornerShape(18.dp)) { Text(digit.toString(), fontSize = 26.sp) } }
+            OneHandedKeypad(keypadHand) {
+                listOf("123", "456", "789", "*0#").forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row.forEach { digit -> OutlinedButton(onClick = {
+                            if (digits.trySend(digit).isSuccess) entered = (entered + digit).takeLast(32)
+                        }, modifier = Modifier.weight(1f).padding(vertical = 5.dp).height(58.dp),
+                            contentPadding = PaddingValues(8.dp), shape = RoundedCornerShape(18.dp)) { Text(digit.toString(), fontSize = 26.sp) } }
+                    }
                 }
             }
             Spacer(Modifier.height(16.dp))

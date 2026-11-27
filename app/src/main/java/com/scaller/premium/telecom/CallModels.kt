@@ -4,6 +4,10 @@ enum class CallStatus {
     RINGING, DIALING, CONNECTING, ACTIVE, HOLDING, DISCONNECTING, DISCONNECTED, OTHER
 }
 
+enum class AudioOutputType { EARPIECE, SPEAKER, WIRED_HEADSET, BLUETOOTH, OTHER }
+
+data class AudioOutput(val id: String, val label: String, val type: AudioOutputType)
+
 data class CallInfo(
     val id: String,
     val displayName: String,
@@ -15,6 +19,8 @@ data class CallInfo(
     val accountLabel: String? = null,
     val requiresAccountSelection: Boolean = false,
     val availableAccounts: List<DialerAccount> = emptyList(),
+    /** Phonebook lookup only; a network-supplied caller name must never populate this. */
+    val savedContactName: String? = null,
 )
 
 data class CallUiState(
@@ -23,6 +29,8 @@ data class CallUiState(
     val speaker: Boolean = false,
     val canUseSpeaker: Boolean = true,
     val message: String? = null,
+    val availableAudioOutputs: List<AudioOutput> = emptyList(),
+    val selectedAudioOutputId: String? = null,
 )
 
 /** Pure selection policy shared by the activity and notification layer. */

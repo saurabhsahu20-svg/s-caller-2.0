@@ -13,6 +13,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 val ElectricBlue = Color(0xFF246BE8)
+val EmeraldGreen = Color(0xFF00C896)
 val AcceptGreen = Color(0xFF087F5B)
 val DeclineRed = Color(0xFFCF314B)
 
@@ -39,11 +40,24 @@ private val LightColors = lightColorScheme(
     outline = Color(0xFF65768D), outlineVariant = Color(0xFFCED8E8),
 )
 
+private val EmeraldColors = darkColorScheme(
+    primary = Color(0xFF43E6B0), onPrimary = Color(0xFF002C20),
+    primaryContainer = Color(0xFF073B2C), onPrimaryContainer = Color(0xFFC0FFE4),
+    secondary = Color(0xFF9ADBC5), onSecondary = Color(0xFF00382A),
+    secondaryContainer = Color(0xFF163C30), onSecondaryContainer = Color(0xFFC1EFDC),
+    background = Color.Black, onBackground = Color(0xFFF0F9F5),
+    surface = Color(0xFF0B1510), onSurface = Color(0xFFF0F9F5),
+    surfaceVariant = Color(0xFF17271F), onSurfaceVariant = Color(0xFFA7BDB0),
+    outline = Color(0xFF5B7567), outlineVariant = Color(0xFF253A2F),
+    error = Color(0xFFFFB2BB), onError = Color(0xFF65091D),
+    errorContainer = Color(0xFF501A26), onErrorContainer = Color(0xFFFFD9DE),
+)
+
 @Composable
 fun SCallerTheme(appearance: String = "dark", content: @Composable () -> Unit) {
     val dark = when (appearance) { "light" -> false; "system" -> isSystemInDarkTheme(); else -> true }
     MaterialTheme(
-        colorScheme = if (dark) DarkColors else LightColors,
+        colorScheme = if (appearance == "emerald") EmeraldColors else if (dark) DarkColors else LightColors,
         typography = Typography(
             displayLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Light, fontSize = 48.sp, lineHeight = 56.sp),
             headlineLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 40.sp),

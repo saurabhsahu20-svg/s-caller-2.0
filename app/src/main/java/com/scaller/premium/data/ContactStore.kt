@@ -11,7 +11,14 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-data class ContactEntry(val id: Long, val name: String, val number: String, val photoUri: String?)
+data class ContactEntry(
+    val id: Long,
+    val name: String,
+    val number: String,
+    val photoUri: String?,
+    val lookupKey: String? = null,
+    val lastUpdatedTimestamp: Long = 0,
+)
 
 data class RecentCall(
     val id: Long,
@@ -34,6 +41,8 @@ object ContactStore {
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
             ContactsContract.CommonDataKinds.Phone.NUMBER,
             ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI,
+            ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY,
+            ContactsContract.CommonDataKinds.Phone.CONTACT_LAST_UPDATED_TIMESTAMP,
         )
         try {
             val rows = mutableListOf<ContactEntry>()
@@ -42,12 +51,12 @@ object ContactStore {
                 phone, projection, null, null,
                 "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} COLLATE LOCALIZED ASC",
             )?.use { cursor ->
-                while (cursor.moveToNext() && rows.size < 2_000) {
+                while (cursor.moveToNext()) {
                     val id = cursor.getLong(0)
                     val number = cursor.getString(2).orEmpty()
                     if (number.isNotBlank() && seen.add(id to number.filterNot(Char::isWhitespace))) {
                         rows += ContactEntry(id, cursor.getString(1)?.takeIf(String::isNotBlank) ?: number,
-                            number, cursor.getString(3))
+                            number, cursor.getString(3), cursor.getString(4), cursor.getLong(5))
                     }
                 }
             }

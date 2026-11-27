@@ -26,9 +26,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun ContactAvatar(name: String, photoUri: String? = null, size: Dp = 48.dp) {
+fun ContactAvatar(name: String, photoUri: String? = null, size: Dp = 48.dp, revision: Long = 0) {
     val context = LocalContext.current
-    val photo = produceState<ImageBitmap?>(null, photoUri) {
+    val photo = produceState<ImageBitmap?>(null, photoUri, revision) {
         value = null
         if (!photoUri.isNullOrBlank()) value = withContext(Dispatchers.IO) {
             runCatching {

@@ -3,6 +3,7 @@ package com.scaller.premium.ui
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -47,18 +49,29 @@ class SwipeActionRowTest {
     private lateinit var parentScroll: ScrollState
 
     @Composable
-    private fun TestRow(enabled: Boolean) {
+    private fun TestRow(enabled: Boolean, swipeEnabled: Boolean, withButtons: Boolean) {
         SwipeActionRow(
             label = LABEL,
             onCall = { calls.incrementAndGet() },
             onMessage = { messages.incrementAndGet() },
             modifier = Modifier.width(320.dp).testTag(ROW),
             enabled = enabled,
+            swipeEnabled = swipeEnabled,
         ) {
             Box(
                 Modifier.fillMaxWidth().height(96.dp).testTag(CONTENT),
                 contentAlignment = Alignment.Center,
-            ) { Text(LABEL) }
+            ) {
+                if (withButtons) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(LABEL, Modifier.weight(1f))
+                        IconButton(onClick = { calls.incrementAndGet() }, modifier = Modifier.testTag(CALL_BUTTON)) { Text("Call") }
+                        IconButton(onClick = { messages.incrementAndGet() }, modifier = Modifier.testTag(MESSAGE_BUTTON)) { Text("Message") }
+                    }
+                } else {
+                    Text(LABEL)
+                }
+            }
         }
     }
 
@@ -66,6 +79,8 @@ class SwipeActionRowTest {
         direction: LayoutDirection = LayoutDirection.Ltr,
         enabled: Boolean = true,
         scrollable: Boolean = false,
+        swipeEnabled: Boolean = true,
+        withButtons: Boolean = false,
     ) {
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
@@ -74,11 +89,11 @@ class SwipeActionRowTest {
                         if (scrollable) {
                             parentScroll = rememberScrollState()
                             Column(Modifier.width(320.dp).height(280.dp).verticalScroll(parentScroll)) {
-                                TestRow(enabled)
+                                TestRow(enabled, swipeEnabled, withButtons)
                                 Spacer(Modifier.height(640.dp))
                             }
                         } else {
-                            TestRow(enabled)
+                            TestRow(enabled, swipeEnabled, withButtons)
                         }
                     }
                 }
@@ -231,9 +246,34 @@ class SwipeActionRowTest {
         assertCounts(0, 0)
     }
 
+    @Test
+    fun disabledSwipesKeepTapAccessibilityAndChildButtonsWorking() {
+        showRow(swipeEnabled = false, withButtons = true)
+        val original = contentBounds()
+        swipeRight()
+        swipeLeft()
+        assertCounts(0, 0)
+        assertRebounded(original)
+
+        compose.onNodeWithTag(ROW).performTouchInput { click(Offset(width * .2f, centerY)) }
+        assertCounts(1, 0)
+        val actions = compose.onNodeWithTag(ROW).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        compose.runOnIdle {
+            assertTrue(actions.single { it.label == "Call $LABEL" }.action())
+            assertTrue(actions.single { it.label == "Message $LABEL" }.action())
+        }
+        assertCounts(2, 1)
+        compose.onNodeWithTag(CALL_BUTTON).performTouchInput { click() }
+        assertCounts(3, 1)
+        compose.onNodeWithTag(MESSAGE_BUTTON).performTouchInput { click() }
+        assertCounts(3, 2)
+    }
+
     private companion object {
         const val ROW = "swipe-row"
         const val CONTENT = "swipe-row-content"
         const val LABEL = "Test caller"
+        const val CALL_BUTTON = "row-call-button"
+        const val MESSAGE_BUTTON = "row-message-button"
     }
 }

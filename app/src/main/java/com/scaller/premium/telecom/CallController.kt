@@ -136,6 +136,7 @@ object CallController {
             shownIds.addAll(ids)
             if (!notificationsAvailable) message("Call notification unavailable. Check notification settings or reopen S Caller.")
             context.updateProximity()
+            context.updateIncomingFeatures(visible)
         }
         if (visible.isEmpty()) mutableState.value = CallUiState()
     }
@@ -160,7 +161,10 @@ object CallController {
         val selecting = isSelectingAccount(entry.call)
         return CallInfo(entry.id, displayName, number, entry.identity?.photoUri, status(entry.call),
             details.connectTimeMillis, details.can(Call.Details.CAPABILITY_HOLD), label,
-            selecting, if (selecting) accountChoices(entry.call) else emptyList())
+            selecting, if (selecting) accountChoices(entry.call) else emptyList(),
+            savedContactName = entry.identity?.name?.takeIf {
+                !conference && number.isNotBlank() && entry.lookupNumber == number
+            })
     }
 
     @Suppress("DEPRECATION")
@@ -204,13 +208,17 @@ object CallController {
 
     fun answer(id: String) = onMain {
         val entry = entries[id] ?: return@onMain
-        if (status(entry.call) == CallStatus.RINGING) safely { entry.call.answer(VideoProfile.STATE_AUDIO_ONLY) }
+        if (status(entry.call) == CallStatus.RINGING) safely {
+            service?.prepareToFinishRinging(id)
+            entry.call.answer(VideoProfile.STATE_AUDIO_ONLY)
+        }
     }
 
     @Suppress("DEPRECATION")
     fun reject(id: String) = onMain {
         val entry = entries[id] ?: return@onMain
         if (status(entry.call) == CallStatus.RINGING) safely {
+            service?.prepareToFinishRinging(id)
             entry.locallyDeclined = true
             entry.call.reject(false, null)
         }
@@ -218,7 +226,10 @@ object CallController {
 
     fun disconnect(id: String) = onMain {
         val entry = entries[id] ?: return@onMain
-        if (status(entry.call) != CallStatus.DISCONNECTED) safely { entry.call.disconnect() }
+        if (status(entry.call) != CallStatus.DISCONNECTED) safely {
+            if (status(entry.call) == CallStatus.RINGING) service?.prepareToFinishRinging(id)
+            entry.call.disconnect()
+        }
     }
 
     fun selectPhoneAccount(id: String, handle: PhoneAccountHandle) = onMain {
@@ -247,6 +258,8 @@ object CallController {
 
     fun setSpeaker(enabled: Boolean) = onMain { safely { service?.routeSpeaker(enabled) } }
 
+    fun selectAudioOutput(id: String) = onMain { safely { service?.selectAudioOutput(id) } }
+
     fun playDtmf(id: String, digit: Char) = onMain {
         if (digit !in "0123456789*#") return@onMain
         entries[id]?.call?.let {
@@ -269,6 +282,14 @@ object CallController {
         val old = mutableState.value
         mutableState.value = old.copy(muted = muted ?: old.muted, speaker = speaker ?: old.speaker,
             canUseSpeaker = canUseSpeaker ?: old.canUseSpeaker)
+    }
+
+    internal fun updateAvailableAudioOutputs(outputs: List<AudioOutput>) {
+        mutableState.value = mutableState.value.copy(availableAudioOutputs = outputs)
+    }
+
+    internal fun updateSelectedAudioOutput(id: String?) {
+        mutableState.value = mutableState.value.copy(selectedAudioOutputId = id)
     }
 
     private fun safely(block: () -> Unit) {

@@ -4,8 +4,8 @@ import android.Manifest
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.provider.CallLog
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -27,7 +27,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -43,20 +42,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.scaller.premium.data.ContactEntry
-import com.scaller.premium.data.ContactStore
-import com.scaller.premium.data.RecentCall
-import com.scaller.premium.data.deviceQuery
+import com.scaller.premium.data.*
 import com.scaller.premium.setup.*
 import com.scaller.premium.telecom.CallController
 import com.scaller.premium.telecom.DialerAccount
 import com.scaller.premium.telecom.DialerActions
+import com.scaller.premium.telecom.SocialActions
+import com.scaller.premium.telecom.SocialApp
 import com.scaller.premium.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.DateFormat
-import java.util.Date
 
 class MainActivity : ComponentActivity() {
     private var requestedNumber by mutableStateOf<String?>(null)
@@ -87,31 +83,36 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Destination(val title: String, val symbol: Symbol) {
-    RECENTS("Recents", Symbol.RECENTS), CONTACTS("Contacts", Symbol.CONTACTS), KEYPAD("Keypad", Symbol.KEYPAD), SETTINGS("Settings", Symbol.SETTINGS),
+    RECENTS("Recents", Symbol.RECENTS), CONTACTS("Contacts", Symbol.CONTACTS), KEYPAD("Keypad", Symbol.KEYPAD), FAVORITES("Favorites", Symbol.STAR), SETTINGS("Settings", Symbol.SETTINGS),
 }
 
 @Composable
 private fun DialerApp(activity: MainActivity, requestedNumber: String?, requestSequence: Int) {
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("premium_preferences", 0) }
-    var appearance by remember { mutableStateOf(prefs.getString("appearance", "dark") ?: "dark") }
-    SCallerTheme(appearance) {
+    val preferences = remember { AppPreferences(context) }
+    var settings by remember { mutableStateOf(preferences.snapshot()) }
+    DisposableEffect(preferences) {
+        val observer = preferences.observe { settings = preferences.snapshot() }
+        onDispose { observer.close() }
+    }
+    SCallerTheme(settings.appearance) {
         val colors = MaterialTheme.colorScheme
         val lightBars = colors.background.luminanceValue() > .5f
         SideEffect { WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply { isAppearanceLightStatusBars = lightBars; isAppearanceLightNavigationBars = lightBars } }
-        DialerContent(requestedNumber, requestSequence, appearance) { value -> appearance = value; prefs.edit().putString("appearance", value).apply() }
+        DialerContent(requestedNumber, requestSequence, settings, preferences)
     }
 }
 
 private fun Color.luminanceValue(): Float = red * .2126f + green * .7152f + blue * .0722f
 
 @Composable
-private fun DialerContent(requestedNumber: String?, requestSequence: Int, appearance: String, onAppearance: (String) -> Unit) {
+private fun DialerContent(requestedNumber: String?, requestSequence: Int, settings: AppSettings, preferences: AppPreferences) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val owner = LocalLifecycleOwner.current
     val snack = remember { SnackbarHostState() }
     var destination by rememberSaveable { mutableStateOf(Destination.RECENTS) }
+    var previousDestination by rememberSaveable { mutableStateOf(Destination.RECENTS) }
     var access by remember { mutableStateOf(DeviceAccess.read(context)) }
     var refresh by remember { mutableIntStateOf(0) }
     var digits by rememberSaveable { mutableStateOf("") }
@@ -124,6 +125,10 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, appear
     var waitingPermission by rememberSaveable { mutableStateOf(false) }
     var choosingSimFor by rememberSaveable { mutableStateOf<String?>(null) }
     var accounts by remember { mutableStateOf<List<DialerAccount>>(emptyList()) }
+    var socialTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var socialNumber by rememberSaveable { mutableStateOf("") }
+    var socialError by rememberSaveable { mutableStateOf<String?>(null) }
+    val audioCapabilities = remember(refresh) { AudioCapabilities.read(context) }
     val callState by CallController.state.collectAsStateWithLifecycle()
 
     fun message(text: String) { scope.launch { snack.showSnackbar(text) } }
@@ -143,10 +148,15 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, appear
         val intent = defaultPhoneRequest(context)
         if (intent != null) openSettings(intent) else message("This device does not offer the default phone app role.")
     }
+    fun showSettings() {
+        if (destination != Destination.SETTINGS) previousDestination = destination
+        destination = Destination.SETTINGS
+        search = ""
+    }
     fun requestCall(number: String) {
         if (number.isBlank()) { message("Enter a phone number first."); return }
         access = DeviceAccess.read(context)
-        if (!access.defaultPhone) { destination = Destination.SETTINGS; message("Set S Caller Premium as your phone app before calling."); return }
+        if (!access.defaultPhone) { showSettings(); message("Set S Caller Premium as your phone app before calling."); return }
         pendingCall = number
         if (!access.calling) {
             waitingPermission = true
@@ -155,7 +165,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, appear
     }
     fun placeCall(number: String, account: DialerAccount? = null) {
         access = DeviceAccess.read(context)
-        if (!access.defaultPhone || !access.calling) { destination = Destination.SETTINGS; message("Calling access changed. Review setup and try again."); return }
+        if (!access.defaultPhone || !access.calling) { showSettings(); message("Calling access changed. Review setup and try again."); return }
         DialerActions.placeCall(context, number, account?.handle).onFailure { message(it.message ?: "The call could not be placed. Check SIM and calling permissions.") }
     }
     fun composeMessage(number: String) {
@@ -163,6 +173,21 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, appear
             message(it.message ?: "Could not open a messaging app.")
         }
     }
+    fun openSocial(app: SocialApp, number: String) {
+        if (SocialActions.needsCountryCode(number)) {
+            socialTarget = app.name
+            socialNumber = number
+            socialError = null
+        } else SocialActions.openChat(context, app, number).onFailure { message(it.message ?: "This chat could not be opened.") }
+    }
+    fun editPhoto(contact: ContactEntry) {
+        ContactActions.editContact(context, contact).onFailure { message(it.message ?: "The contact editor could not be opened.") }
+    }
+    fun toggleFavorite(contact: ContactEntry) {
+        runCatching { preferences.toggleFavorite(contact.id) }.onFailure { message(it.message ?: "This contact could not be added to Favorites.") }
+    }
+
+    BackHandler(enabled = destination == Destination.SETTINGS) { destination = previousDestination }
 
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) refreshAccess() }
@@ -178,18 +203,44 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, appear
         pendingCall = null
         if (accounts.size > 1) choosingSimFor = number else placeCall(number, accounts.firstOrNull())
     }
-    LaunchedEffect(destination, refresh, access.contacts, access.history) {
+    LaunchedEffect(refresh, access.contacts, access.history) {
         dataError = null
-        if (destination == Destination.CONTACTS && access.contacts) {
-            loading = true
-            deviceQuery { ContactStore.contacts(context) }.onSuccess { contacts = it; dataError = null }.onFailure { dataError = "Contacts could not be loaded. Check permission and try again." }
-            loading = false
-        } else if (destination == Destination.RECENTS && access.history) {
-            loading = true
-            deviceQuery { ContactStore.recentCalls(context) }.onSuccess { recents = it; dataError = null }.onFailure { dataError = "Call history could not be loaded. Check permission and try again." }
-            loading = false
-        } else { loading = false; if (!access.contacts) contacts = emptyList(); if (!access.history) recents = emptyList() }
+        if (!access.contacts) contacts = emptyList()
+        if (!access.history) recents = emptyList()
+        loading = true
+        deviceQuery {
+            val saved = if (access.contacts) ContactStore.contacts(context) else emptyList()
+            val history = if (access.history) ContactStore.recentCalls(context) else emptyList()
+            saved to history
+        }.onSuccess { (saved, history) -> contacts = saved; recents = history; dataError = null }
+            .onFailure { dataError = "Contacts and call history could not be loaded. Check access and try again." }
+        loading = false
     }
+
+    val selectedSocial = SocialApp.entries.firstOrNull { it.name == socialTarget }
+    if (selectedSocial != null) AlertDialog(
+        onDismissRequest = { socialTarget = null },
+        title = { Text("Include country code") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Enter the full international number to open ${selectedSocial.title}. Your saved contact stays unchanged.")
+                OutlinedTextField(
+                    value = socialNumber, onValueChange = { socialNumber = it.take(50); socialError = null },
+                    label = { Text("Phone number") }, placeholder = { Text("+1 555 123 0001") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true,
+                    isError = socialError != null,
+                )
+                socialError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+                if (selectedSocial == SocialApp.TELEGRAM) Text("Telegram lookup depends on the person's privacy settings.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { TextButton(enabled = socialNumber.isNotBlank(), onClick = {
+            SocialActions.openChat(context, selectedSocial, socialNumber)
+                .onSuccess { socialTarget = null }
+                .onFailure { socialError = it.message ?: "Check the number and try again." }
+        }) { Text("Open ${selectedSocial.title}") } },
+        dismissButton = { TextButton(onClick = { socialTarget = null }) { Text("Cancel") } },
+    )
 
     if (choosingSimFor != null) AlertDialog(
         onDismissRequest = { choosingSimFor = null },
@@ -205,11 +256,18 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, appear
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snack) },
         topBar = {
-            Column(Modifier.statusBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp)) {
+            Column(Modifier.statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(ElectricBlue), contentAlignment = Alignment.Center) { SIcon(Symbol.PHONE, Modifier.size(20.dp), Color.White) }
-                    Spacer(Modifier.width(10.dp)); Text("S Caller", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(6.dp)) { Text("PREMIUM", Modifier.padding(horizontal = 9.dp, vertical = 5.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelSmall) }
+                    if (destination == Destination.SETTINGS) {
+                        IconButton(onClick = { destination = previousDestination }) { SIcon(Symbol.ARROW_BACK, description = "Back to calls") }
+                        Text("Settings", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    } else {
+                        Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) { SIcon(Symbol.PHONE, Modifier.size(20.dp), MaterialTheme.colorScheme.primary) }
+                        Spacer(Modifier.width(10.dp))
+                        Text("S Caller", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(6.dp)) { Text("PREMIUM", Modifier.padding(horizontal = 9.dp, vertical = 5.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelSmall) }
+                        IconButton(onClick = ::showSettings) { SIcon(Symbol.SETTINGS, color = MaterialTheme.colorScheme.onSurfaceVariant, description = "Settings") }
+                    }
                 }
                 if (callState.calls.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
@@ -221,14 +279,14 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, appear
         },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                Destination.entries.forEach { target -> NavigationBarItem(selected = destination == target, onClick = { destination = target; search = "" }, icon = { SIcon(target.symbol, color = if (destination == target) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) }, label = { Text(target.title) }, colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.secondaryContainer)) }
+                Destination.entries.filter { it != Destination.SETTINGS }.forEach { target -> NavigationBarItem(selected = destination == target, onClick = { destination = target; search = "" }, icon = { SIcon(target.symbol, color = if (destination == target) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) }, label = { Text(target.title) }, colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.secondaryContainer)) }
             }
         },
     ) { inner ->
         Box(Modifier.fillMaxSize().padding(inner)) {
             when (destination) {
-                Destination.KEYPAD -> KeypadScreen(digits, { digits = it.take(100) }, ::requestCall)
-                Destination.SETTINGS -> SettingsScreen(access, appearance, onAppearance,
+                Destination.KEYPAD -> KeypadScreen(digits, { digits = it.take(100) }, ::requestCall, settings.keypadHand)
+                Destination.SETTINGS -> SettingsScreen(access, settings, preferences, audioCapabilities,
                     onRole = ::requestRole,
                     onCallPermission = { permissionRequest.launch(arrayOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE)) },
                     onContacts = { permissionRequest.launch(arrayOf(Manifest.permission.READ_CONTACTS)) },
@@ -237,41 +295,95 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, appear
                     onFullScreen = { openSettings(fullScreenSettings(context)) },
                     onIncomingChannel = { openSettings(incomingChannelSettings(context)) },
                     onAppSettings = { openSettings(applicationSettings(context)) },
+                    onSimNetwork = { openSimNetworkSettings(context).onFailure { message(it.message ?: "SIM settings could not be opened.") } },
                 )
                 else -> {
-                    Column(Modifier.fillMaxSize()) {
-                        Column(Modifier.padding(horizontal = 24.dp)) {
-                            Text(if (destination == Destination.RECENTS) "Your connections." else "Your people.", style = MaterialTheme.typography.headlineLarge)
-                            Text(if (destination == Destination.RECENTS) "Every conversation starts here." else "A familiar voice is a tap away.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
-                            if (!access.ready) {
-                                SetupBanner(access) { destination = Destination.SETTINGS }
-                                Spacer(Modifier.height(16.dp))
+                    val searching = search.isNotBlank()
+                    val contactsPage = destination != Destination.RECENTS
+                    val numberCounts = remember(contacts) { contacts.groupingBy { it.id }.eachCount() }
+                    val availableContacts = if (access.contacts) contacts else emptyList()
+                    val availableRecents = if (access.history) recents else emptyList()
+                    val favoriteContacts = remember(availableContacts, settings.favoriteContactIds) { availableContacts.filter { it.id in settings.favoriteContactIds } }
+                    val contactMatches = remember(availableContacts, search) { availableContacts.filter { matchesSearch(it.name, it.number, search) } }
+                    val recentMatches = remember(availableRecents, search) { availableRecents.filter { matchesSearch(it.name, it.number, search) } }
+                    val shownContacts = when {
+                        searching -> contactMatches
+                        destination == Destination.CONTACTS -> availableContacts
+                        destination == Destination.FAVORITES -> favoriteContacts
+                        else -> emptyList()
+                    }
+                    val shownRecents = if (searching) recentMatches else if (destination == Destination.RECENTS) availableRecents else emptyList()
+                    val countLabel = when {
+                        loading -> "Loading your phonebook…"
+                        searching -> "${shownContacts.size} numbers · ${shownRecents.size} recent calls"
+                        destination == Destination.RECENTS && !access.history -> "Allow call history to see your recent calls."
+                        contactsPage && !access.contacts -> "Allow Contacts to see your saved people."
+                        destination == Destination.RECENTS -> "${availableRecents.size} recent calls"
+                        else -> "${shownContacts.map { it.id }.distinct().size} contacts · ${shownContacts.size} numbers"
+                    }
+                    LazyColumn(
+                        Modifier.fillMaxSize().imePadding(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        item(key = "list-header") {
+                            Column(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
+                                Text(when {
+                                    searching -> "Find your people."
+                                    destination == Destination.RECENTS -> "Your connections."
+                                    destination == Destination.FAVORITES -> "Your favorites."
+                                    else -> "Your people."
+                                }, style = MaterialTheme.typography.headlineLarge)
+                                Text(countLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 5.dp, bottom = 16.dp))
+                                if (!access.ready) {
+                                    SetupBanner(access, ::showSettings)
+                                    Spacer(Modifier.height(14.dp))
+                                }
+                                OutlinedTextField(value = search, onValueChange = { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                                    placeholder = { Text("Search all contacts and calls", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    leadingIcon = { SIcon(Symbol.SEARCH, color = MaterialTheme.colorScheme.onSurfaceVariant) }, shape = RoundedCornerShape(18.dp),
+                                    trailingIcon = { if (search.isNotEmpty()) IconButton(onClick = { search = "" }) { SIcon(Symbol.CLOSE, description = "Clear search") } },
+                                )
+                                Text(if (settings.swipeEnabled) "Swipe right to call · left to message" else "Tap a person to call · use Message to text", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
+                                if (contactsPage && access.contacts) Text("Tap a photo to edit it in Contacts.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                             }
-                            OutlinedTextField(value = search, onValueChange = { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(if (destination == Destination.CONTACTS) "Search contacts" else "Search recent calls") }, leadingIcon = { SIcon(Symbol.SEARCH, color = MaterialTheme.colorScheme.onSurfaceVariant) }, shape = RoundedCornerShape(18.dp), trailingIcon = { if (search.isNotEmpty()) IconButton(onClick = { search = "" }) { SIcon(Symbol.CLOSE, description = "Clear search") } })
-                            Text("Swipe right to call · left to message", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, bottom = 12.dp))
                         }
-                        val contactsPage = destination == Destination.CONTACTS
-                        val granted = if (contactsPage) access.contacts else access.history
                         when {
-                            !granted -> PermissionEmpty(contactsPage) { if (!contactsPage && !access.defaultPhone) requestRole() else permissionRequest.launch(arrayOf(if (contactsPage) Manifest.permission.READ_CONTACTS else Manifest.permission.READ_CALL_LOG)) }
-                            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                            dataError != null -> EmptyState(Symbol.SHIELD, "Unable to load", dataError.orEmpty(), "Try again", { refresh++ })
-                            contactsPage -> {
-                                val filtered = remember(contacts, search) { contacts.filter { it.name.contains(search, true) || it.number.contains(search) } }
-                                if (filtered.isEmpty()) EmptyState(Symbol.CONTACTS, if (search.isEmpty()) "Your contacts will appear here" else "No matching contacts", if (search.isEmpty()) "Save a contact in your phone's contacts app to get started." else "Try a different name or number.")
-                                else LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 20.dp)) {
-                                    items(filtered, key = { "${it.id}:${it.number}" }) { entry ->
-                                        ContactRow(entry, onCall = { requestCall(entry.number) }, onMessage = { composeMessage(entry.number) })
+                            !searching && !(if (contactsPage) access.contacts else access.history) -> item(key = "permission") {
+                                ListNotice(if (contactsPage) Symbol.CONTACTS else Symbol.RECENTS,
+                                    if (contactsPage) "Keep your people close" else "Your calls, in one place",
+                                    if (contactsPage) "Allow Contacts for saved names, photos and Favorites." else "Allow call history to see received, outgoing and missed calls.",
+                                    if (contactsPage) "Allow contacts" else "Enable call history",
+                                ) { if (!contactsPage && !access.defaultPhone) requestRole() else permissionRequest.launch(arrayOf(if (contactsPage) Manifest.permission.READ_CONTACTS else Manifest.permission.READ_CALL_LOG)) }
+                            }
+                            loading -> item(key = "loading") { Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+                            dataError != null -> item(key = "error") { ListNotice(Symbol.SHIELD, "Unable to load", dataError.orEmpty(), "Try again") { refresh++ } }
+                            else -> {
+                                if (searching && (!access.contacts || !access.history)) item(key = "search-access") {
+                                    TextButton(onClick = ::showSettings) { Text("Enable ${if (!access.contacts && !access.history) "Contacts and call history" else if (!access.contacts) "Contacts" else "call history"} to search more") }
+                                }
+                                if (shownContacts.isEmpty() && shownRecents.isEmpty()) item(key = "empty") {
+                                    when {
+                                        searching -> ListNotice(Symbol.SEARCH, "No matching people or calls", "Try another name or phone number.")
+                                        destination == Destination.FAVORITES -> ListNotice(Symbol.STAR, "Your closest people, one tap away", "Tap the star on a contact to add all their numbers here.", "Browse contacts") { destination = Destination.CONTACTS }
+                                        destination == Destination.CONTACTS -> ListNotice(Symbol.CONTACTS, "Your contacts will appear here", "Save a contact in your phone's Contacts app to get started.")
+                                        else -> ListNotice(Symbol.RECENTS, "A fresh start", "Your recent calls appear here after your first conversation.", "Open keypad") { destination = Destination.KEYPAD }
                                     }
                                 }
-                            }
-                            else -> {
-                                val filtered = remember(recents, search) { recents.filter { it.name.contains(search, true) || it.number.contains(search) } }
-                                if (filtered.isEmpty()) EmptyState(Symbol.RECENTS, if (search.isEmpty()) "A fresh start" else "No matching calls", if (search.isEmpty()) "Your recent calls appear here after your first conversation." else "Try a different name or number.", if (search.isEmpty()) "Open keypad" else null, { destination = Destination.KEYPAD })
-                                else LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 20.dp)) {
-                                    items(filtered, key = { it.id }) { entry ->
-                                        RecentRow(entry, onCall = { requestCall(entry.number) }, onMessage = { composeMessage(entry.number) })
-                                    }
+                                if (searching && shownContacts.isNotEmpty()) item(key = "contacts-section") { SearchSection("Contacts", shownContacts.size) }
+                                items(shownContacts, key = { "contact:${it.id}:${it.number}" }) { entry ->
+                                    ContactCard(entry, entry.id in settings.favoriteContactIds, numberCounts[entry.id] ?: 1, settings.swipeEnabled,
+                                        onCall = { requestCall(entry.number) }, onMessage = { composeMessage(entry.number) },
+                                        onEditPhoto = { editPhoto(entry) }, onFavorite = { toggleFavorite(entry) },
+                                        onWhatsApp = { openSocial(SocialApp.WHATSAPP, entry.number) }, onTelegram = { openSocial(SocialApp.TELEGRAM, entry.number) },
+                                    )
+                                }
+                                if (searching && shownRecents.isNotEmpty()) item(key = "recents-section") { SearchSection("Recent calls", shownRecents.size) }
+                                items(shownRecents, key = { "recent:${it.id}" }) { entry ->
+                                    RecentCard(entry, settings.swipeEnabled,
+                                        onCall = { requestCall(entry.number) }, onMessage = { composeMessage(entry.number) },
+                                        onWhatsApp = { openSocial(SocialApp.WHATSAPP, entry.number) }, onTelegram = { openSocial(SocialApp.TELEGRAM, entry.number) },
+                                    )
                                 }
                             }
                         }
@@ -296,135 +408,60 @@ private fun SetupBanner(access: DeviceAccess, onClick: () -> Unit) {
     }
 }
 
-@Composable
-private fun ContactRow(contact: ContactEntry, onCall: () -> Unit, onMessage: () -> Unit) {
-    val title = contact.name.ifBlank { contact.number }
-    SwipeActionRow(label = title, onCall = onCall, onMessage = onMessage, enabled = contact.number.isNotBlank()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-            ContactAvatar(contact.name, contact.photoUri)
-            Column(Modifier.weight(1f).padding(horizontal = 13.dp)) { Text(contact.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(contact.number, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            if (contact.number.isNotBlank()) {
-                IconButton(onClick = onMessage) { SIcon(Symbol.MESSAGE, color = MaterialTheme.colorScheme.primary, description = "Message $title") }
-                IconButton(onClick = onCall) { SIcon(Symbol.PHONE, color = MaterialTheme.colorScheme.primary, description = "Call $title") }
-            }
-        }
-    }
+private fun matchesSearch(name: String, number: String, query: String): Boolean {
+    val term = query.trim()
+    if (term.isEmpty() || name.contains(term, ignoreCase = true) || number.contains(term)) return true
+    val digits = term.filter(Char::isDigit)
+    return digits.isNotEmpty() && term.none(Char::isLetter) && number.filter(Char::isDigit).contains(digits)
 }
 
 @Composable
-private fun RecentRow(call: RecentCall, onCall: () -> Unit, onMessage: () -> Unit) {
-    val missed = call.type == CallLog.Calls.MISSED_TYPE
-    val title = call.name.ifBlank { call.number.ifBlank { "Private number" } }
-    val type = when (call.type) { CallLog.Calls.INCOMING_TYPE -> "Incoming"; CallLog.Calls.OUTGOING_TYPE -> "Outgoing"; CallLog.Calls.MISSED_TYPE -> "Missed"; CallLog.Calls.REJECTED_TYPE -> "Declined"; CallLog.Calls.BLOCKED_TYPE -> "Blocked"; else -> "Call" }
-    SwipeActionRow(label = title, onCall = onCall, onMessage = onMessage, enabled = call.number.isNotBlank()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-            ContactAvatar(title)
-            Column(Modifier.weight(1f).padding(horizontal = 13.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SIcon(if (missed) Symbol.MISSED else if (call.type == CallLog.Calls.OUTGOING_TYPE) Symbol.OUTGOING else Symbol.INCOMING, Modifier.size(13.dp), if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(5.dp))
-                    Text("$type · ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(call.timestamp))}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            if (call.number.isNotBlank()) {
-                IconButton(onClick = onMessage) { SIcon(Symbol.MESSAGE, color = MaterialTheme.colorScheme.primary, description = "Message $title") }
-                IconButton(onClick = onCall) { SIcon(Symbol.PHONE, color = MaterialTheme.colorScheme.primary, description = "Call $title") }
-            }
-        }
-    }
+private fun SearchSection(title: String, count: Int) {
+    Text("$title · $count", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
 }
 
 @Composable
-private fun PermissionEmpty(contacts: Boolean, onAllow: () -> Unit) = EmptyState(
-    if (contacts) Symbol.CONTACTS else Symbol.RECENTS,
-    if (contacts) "Keep your people close" else "Your calls, in one place",
-    if (contacts) "Allow contacts to show saved names and profile photos. They stay on your device." else "Allow call history to see received, outgoing and missed calls.",
-    if (contacts) "Allow contacts" else "Enable call history", onAllow,
-)
-
-@Composable
-private fun EmptyState(symbol: Symbol, title: String, detail: String, action: String? = null, onAction: () -> Unit = {}) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+private fun ListNotice(symbol: Symbol, title: String, detail: String, action: String? = null, onAction: () -> Unit = {}) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant) { SIcon(symbol, Modifier.padding(21.dp).size(32.dp), MaterialTheme.colorScheme.primary) }
-        Spacer(Modifier.height(24.dp)); Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(10.dp)); Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-        if (action != null) { Spacer(Modifier.height(20.dp)); FilledTonalButton(onClick = onAction, modifier = Modifier.heightIn(min = 48.dp)) { Text(action) } }
+        Spacer(Modifier.height(24.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(10.dp))
+        Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (action != null) {
+            Spacer(Modifier.height(20.dp))
+            FilledTonalButton(onClick = onAction, modifier = Modifier.heightIn(min = 48.dp)) { Text(action) }
+        }
     }
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun KeypadScreen(number: String, onNumber: (String) -> Unit, onCall: (String) -> Unit) {
+private fun KeypadScreen(number: String, onNumber: (String) -> Unit, onCall: (String) -> Unit, hand: String) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Make a call.", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.fillMaxWidth())
         Text("A little closer, with every call.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 16.dp))
         OutlinedTextField(value = number, onValueChange = { onNumber(it.filter { c -> c.isDigit() || c in "+*#,;" }) }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Enter a number", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }, textStyle = MaterialTheme.typography.headlineMedium.copy(textAlign = TextAlign.Center), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true, shape = RoundedCornerShape(20.dp))
         Spacer(Modifier.height(18.dp))
         val rows = listOf(listOf("1" to "", "2" to "ABC", "3" to "DEF"), listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"), listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"), listOf("*" to "", "0" to "+", "#" to ""))
-        rows.forEach { row ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                row.forEach { (digit, letters) ->
-                    Column(Modifier.weight(1f).heightIn(min = 65.dp).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surface).combinedClickable(onClick = { onNumber(number + digit) }, onLongClick = if (digit == "0") ({ onNumber(number + "+") }) else null).padding(vertical = 8.dp).semantics { contentDescription = when (digit) { "*" -> "Star"; "#" -> "Hash"; "0" -> "Zero, hold for plus"; else -> "$digit $letters" } }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Text(digit, fontSize = 29.sp, fontWeight = FontWeight.Normal, lineHeight = 32.sp)
-                        if (letters.isNotEmpty()) Text(letters, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OneHandedKeypad(hand) {
+            rows.forEach { row ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    row.forEach { (digit, letters) ->
+                        Column(Modifier.weight(1f).heightIn(min = 65.dp).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surface).combinedClickable(onClick = { onNumber(number + digit) }, onLongClick = if (digit == "0") ({ onNumber(number + "+") }) else null).padding(vertical = 8.dp).semantics { contentDescription = when (digit) { "*" -> "Star"; "#" -> "Hash"; "0" -> "Zero, hold for plus"; else -> "$digit $letters" } }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Text(digit, fontSize = 29.sp, fontWeight = FontWeight.Normal, lineHeight = 32.sp)
+                            if (letters.isNotEmpty()) Text(letters, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
-        }
-        Spacer(Modifier.height(15.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Button(onClick = { onCall(number) }, enabled = number.isNotBlank(), modifier = Modifier.weight(1f).height(60.dp), shape = RoundedCornerShape(22.dp), colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue, contentColor = Color.White)) { SIcon(Symbol.PHONE, color = Color.White); Spacer(Modifier.width(12.dp)); Text("Call", fontSize = 18.sp) }
-            Box(Modifier.size(60.dp).clip(RoundedCornerShape(22.dp)).combinedClickable(onClick = { onNumber(number.dropLast(1)) }, onLongClick = { onNumber("") }).semantics { contentDescription = "Delete digit; hold to clear number" }, contentAlignment = Alignment.Center) { SIcon(Symbol.BACKSPACE, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-        Text("Calls use your mobile network", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 18.dp, bottom = 12.dp))
-    }
-}
-
-@Composable
-private fun SettingsScreen(access: DeviceAccess, appearance: String, onAppearance: (String) -> Unit, onRole: () -> Unit, onCallPermission: () -> Unit, onContacts: () -> Unit, onHistory: () -> Unit, onNotifications: () -> Unit, onFullScreen: () -> Unit, onIncomingChannel: () -> Unit, onAppSettings: () -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Make it yours.", style = MaterialTheme.typography.headlineLarge)
-        Text("Calling access and your personal style.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(4.dp))
-        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-            Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                SIcon(if (access.ready) Symbol.CHECK else Symbol.SHIELD, Modifier.size(30.dp), MaterialTheme.colorScheme.onPrimaryContainer)
-                Column(Modifier.padding(start = 15.dp)) { Text(if (access.ready) "Call setup complete" else "Let's get calls ready", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer); Text(if (access.ready) "Make a test call to check your lock screen." else "Review the access below for incoming calls.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer) }
+            Spacer(Modifier.height(15.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Button(onClick = { onCall(number) }, enabled = number.isNotBlank(), modifier = Modifier.weight(1f).height(60.dp), shape = RoundedCornerShape(22.dp), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) { SIcon(Symbol.PHONE, color = MaterialTheme.colorScheme.onPrimary); Spacer(Modifier.width(12.dp)); Text("Call", fontSize = 18.sp) }
+                Box(Modifier.size(60.dp).clip(RoundedCornerShape(22.dp)).combinedClickable(onClick = { onNumber(number.dropLast(1)) }, onLongClick = { onNumber("") }).semantics { contentDescription = "Delete digit; hold to clear number" }, contentAlignment = Alignment.Center) { SIcon(Symbol.BACKSPACE, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
-        SectionLabel("CALLING & VISIBILITY")
-        SettingRow(Symbol.PHONE, "Default phone app", "Receives and controls your calls", access.defaultPhone, onRole)
-        SettingRow(Symbol.BELL, "Call notifications", "Incoming and ongoing call alerts", access.notifications, onNotifications)
-        SettingRow(Symbol.BELL, "Incoming call alerts", "High-priority alerts and pop on screen", access.incomingChannel, onIncomingChannel)
-        SettingRow(Symbol.LOCK, "Full-screen incoming calls", "Allow the call screen on the lock screen", access.fullScreen, onFullScreen)
-        SettingRow(Symbol.SIM, "Calling permission", "Place calls using your SIM", access.calling, onCallPermission)
-        SectionLabel("YOUR PEOPLE")
-        SettingRow(Symbol.CONTACTS, "Contacts", "Saved caller names and photos", access.contacts, onContacts)
-        SettingRow(Symbol.RECENTS, "Call history", "Recent, missed and outgoing calls", access.history, onHistory)
-        SectionLabel("APPEARANCE")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("dark" to "AMOLED", "light" to "Light", "system" to "System").forEach { (value, label) -> FilterChip(selected = appearance == value, onClick = { onAppearance(value) }, label = { Text(label) }, modifier = Modifier.weight(1f)) }
-        }
-        SectionLabel("DEVICE SETTINGS")
-        OutlinedButton(onClick = onAppSettings, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(16.dp)) { Text("Open S Caller app settings") }
-        Text("If a permission was declined more than once, enable it from app settings. Android may show an incoming-call banner while your phone is unlocked; tap it to open the call screen.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-        Row(verticalAlignment = Alignment.CenterVertically) { SIcon(Symbol.SHIELD, color = MaterialTheme.colorScheme.secondary); Spacer(Modifier.width(10.dp)); Text("Your contacts stay on your device", style = MaterialTheme.typography.labelLarge) }
-        Text("S Caller Premium · ${BuildConfig.VERSION_NAME}\nA fresh native Android dialer. No account required.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 20.dp))
-    }
-}
-
-@Composable
-private fun SectionLabel(text: String) = Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
-
-@Composable
-private fun SettingRow(symbol: Symbol, title: String, detail: String, enabled: Boolean, onClick: () -> Unit) {
-    Surface(Modifier.fillMaxWidth().clickable(onClick = onClick), color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
-        Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-            SIcon(symbol, color = MaterialTheme.colorScheme.primary)
-            Column(Modifier.weight(1f).padding(horizontal = 13.dp)) { Text(title, style = MaterialTheme.typography.titleMedium); Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            if (enabled) SIcon(Symbol.CHECK, color = MaterialTheme.colorScheme.secondary, description = "Enabled") else SIcon(Symbol.CHEVRON, color = MaterialTheme.colorScheme.primary, description = "Set up")
-        }
+        Text("Calls use your mobile network", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 18.dp, bottom = 12.dp))
     }
 }

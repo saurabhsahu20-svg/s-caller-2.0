@@ -16,7 +16,12 @@ import subprocess
 
 
 SERIAL = "emulator-5554"
+PACKAGE = "com.scaller.premium.preview"
 RUNNER = "com.scaller.premium.preview.test/androidx.test.runner.AndroidJUnitRunner"
+PREVIEWS = (
+    "feature-contact-card.png", "feature-main-favorites.png", "feature-settings.png",
+    "feature-keypad-left.png", "feature-keypad-right.png",
+)
 
 
 def main() -> int:
@@ -40,12 +45,15 @@ def main() -> int:
         "runner": RUNNER,
         "serial": SERIAL,
         "android_sdk": shell("getprop", "ro.build.version.sdk"),
-        "scope": "Gesture callbacks and SMS composer intents; no real calls or messages are sent",
+        "scope": "Gestures, navigation, local preferences and intercepted composer/editor intents; no real calls or messages are sent",
     }
     output = ""
+    previews_cleared = False
     try:
         shell("input", "keyevent", "KEYCODE_WAKEUP")
         shell("wm", "dismiss-keyguard")
+        shell("run-as", PACKAGE, "rm", "-f", *("files/qa/" + name for name in PREVIEWS))
+        previews_cleared = True
         result = subprocess.run(base + ["shell", "am", "instrument", "-w", "-r", RUNNER],
                                 capture_output=True, text=True, timeout=480)
         output = result.stdout + result.stderr
@@ -69,6 +77,17 @@ def main() -> int:
     except subprocess.SubprocessError as error:
         summary["failure"] = str(error)
     finally:
+        previews = []
+        for name in (PREVIEWS if previews_cleared else ()):
+            try:
+                capture = subprocess.run(base + ["exec-out", "run-as", PACKAGE, "cat", "files/qa/" + name],
+                                         capture_output=True, timeout=20)
+                if capture.returncode == 0 and capture.stdout.startswith(b"\x89PNG\r\n\x1a\n"):
+                    (args.output / name).write_bytes(capture.stdout)
+                    previews.append(name)
+            except subprocess.SubprocessError:
+                pass
+        summary["fresh_previews"] = previews
         summary["finished_at"] = datetime.now(timezone.utc).isoformat()
         (args.output / "swipe-instrumentation.txt").write_text(output, encoding="utf-8")
         (args.output / "swipe-instrumentation-summary.json").write_text(
