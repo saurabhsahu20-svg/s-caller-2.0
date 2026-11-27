@@ -23,7 +23,9 @@ The runner must have usable KVM, and `emulator -accel-check` should succeed befo
 
 The harness operates only on the disposable emulator. It selects S Caller Premium as the default Phone app, grants the runtime permissions used by these cases, and enables full-screen notification access for the test. This establishes the expected precondition; it does not prove that a real user's setup is correct.
 
-Phone calls originate from the emulator's `gsm call` console command using fictional test numbers. `gsm list` provides the modem state and `gsm cancel` cleans up remaining simulated calls. Android routes these virtual telephony events through its normal telephony framework. The emulator does not provide real call audio. [6]
+Phone calls originate from the emulator's `gsm call` console command using fictional test numbers; `gsm cancel` cleans up remaining simulated calls. Android routes these virtual telephony events through its normal telephony framework. Fresh `dumpsys telecom` **CallsManager → mCalls** records provide the independent call-state evidence, with each synthetic call bound to its unique system call ID. Historical event logs are excluded from live-state assertions. The emulator does not provide real call audio. [6]
+
+On emulator 37.3.10, `gsm list` returned an empty legacy list while Android Telecom had a live ringing call and the app's full-screen UI was visible. The console implementation dispatches `gsm call` through its current modem wrapper but reads `gsm list` through the legacy modem API. Therefore an empty `gsm list` is retained only as diagnostic data and cannot establish that a call is absent. [9]
 
 Do not use an outbound Telecom call to a real number, call an emergency number, connect a real phone to the harness, manually launch the private call activity to satisfy a visibility assertion, or inject fake `CallController` state.
 
@@ -34,9 +36,9 @@ Do not use an outbound Telecom call to a real number, call an emergency number, 
 | Install and launch | APK is installed, the normal launcher activity opens, and no application crash blocks setup. |
 | Role and permission preconditions | The system reports S Caller Premium as the default dialer; the needed effective permissions and full-screen access are recorded. |
 | Incoming call with screen asleep | The device is put to sleep first; a virtual incoming call causes the actual S Caller `CallActivity` to become visible without the test launching it. Answer and Decline are usable UI controls. |
-| Answer and end | Tapping the app's Answer control changes the corresponding virtual call to active; tapping End call removes it. A screen-only label change is insufficient. |
+| Answer and end | Tapping the app's Answer control changes the same system call ID to ACTIVE in Telecom's current live calls; tapping End call must remove it from that collection. A screen-only label change is insufficient. |
 | Cold background process | With no active call, put the app in the background and kill that background process. Verify that it is absent before generating the next incoming call. The system must recreate it and present the call. A force-stop is a different condition. |
-| Decline | Tapping the app's Decline control removes that exact virtual incoming call. |
+| Decline | Tapping the app's Decline control removes that exact system call ID from Telecom's live call records. |
 
 The harness installs and verifies a nonempty PIN during setup, then requires user 0's live TrustManager `deviceLocked=true` and window-policy `showing=true` before, during, and after each call. Android 17 omits the older window-policy `secure` dump field; missing TrustManager data still fails the check. PIN verification is never performed during a call. A screen-off observation by itself is insufficient proof of a secure lock. [7][8]
 
@@ -60,3 +62,4 @@ These tests do not establish carrier connectivity, emergency behavior, microphon
 6. [Android emulator console and telephony emulation](https://developer.android.com/studio/run/emulator-console)
 7. [AOSP lock-settings credential verification](https://android.googlesource.com/platform/frameworks/base/+/master/services/core/java/com/android/server/locksettings/LockSettingsShellCommand.java)
 8. [AOSP TrustManager locked-state computation and diagnostics](https://android.googlesource.com/platform/frameworks/base/+/master/services/core/java/com/android/server/trust/TrustManagerService.java)
+9. [Android emulator console modem dispatch](https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/android-emu/android/console.cpp)

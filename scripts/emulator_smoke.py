@@ -2,7 +2,7 @@
 """Exercise real Telecom incoming calls on a disposable Android emulator only.
 
 The installed preview APK is never replaced by a test double. Incoming events use
-the emulator's virtual modem; UI actions must change the modem call state. This
+the emulator's virtual modem; UI actions must change the live Telecom call state. This
 does not place real telephone calls, and it cannot validate audio or OEM firmware.
 """
 
@@ -26,6 +26,7 @@ CALL = PACKAGE + "/com.scaller.premium.CallActivity"
 NUMBERS = ("15551230001", "15551230002")
 TEST_PIN = "246810"
 REMOTE_XML = "/sdcard/scaller-smoke-window.xml"
+TELEPHONY_SERVICE = "com.android.phone/com.android.services.telephony.TelephonyConnectionService"
 
 
 class CheckFailure(RuntimeError):
@@ -68,6 +69,68 @@ def parse_device_locked(text: str, user_id: int = 0) -> bool | None:
     return None
 
 
+def parse_live_calls(text: str) -> dict[str, dict[str, str]]:
+    """Read only the complete CallsManager.mCalls list, never historical events.
+
+    Missing/truncated/unknown output is an automation error, not an empty list.
+    AOSP prints each current Call on one indented line, followed by a sibling
+    pending-call field or mCallAudioManager. Those boundaries make removal proof
+    independent of duplicate call descriptions elsewhere in dumpsys telecom.
+    """
+    lines = text.splitlines()
+    managers = [i for i, line in enumerate(lines) if line.strip() == "CallsManager:"]
+    if len(managers) != 1:
+        raise CheckFailure("Telecom dump has no unique CallsManager section", "automation")
+    start = managers[0]
+    manager_indent = len(lines[start]) - len(lines[start].lstrip(" "))
+    headers = [i for i in range(start + 1, len(lines)) if lines[i].strip()]
+    if not headers:
+        raise CheckFailure("Telecom CallsManager dump is truncated", "automation")
+    header = headers[0]
+    indent = len(lines[header]) - len(lines[header].lstrip(" "))
+    if lines[header].strip() != "mCalls:" or indent != manager_indent + 2:
+        raise CheckFailure("Telecom dump has no current mCalls header", "automation")
+    calls = {}
+    for line in lines[header + 1:]:
+        if not line.strip():
+            continue
+        depth = len(line) - len(line.lstrip(" "))
+        if depth <= indent:
+            boundary = re.match(r"m(?:CallAudioManager|PendingCall|PendingRedirectedOutgoingCallInfo|PendingUnredirectedOutgoingCallInfo):", line.strip())
+            if depth != indent or not boundary:
+                raise CheckFailure("Telecom mCalls list has an unrecognized boundary", "automation")
+            return calls
+        entry = line.strip()
+        fields = {
+            "id": re.search(r"^\[Call id=(TC@\d+),", entry),
+            "state": re.search(r", state=([A-Z_]+),", entry),
+            "connection_service": re.search(r", tpac=(ComponentInfo\{[^}]+\}|null),", entry),
+            "handle": re.search(r", handle=([^,]+),", entry),
+            "voip": re.search(r"\], voip=(true|false)$", entry),
+        }
+        if depth != indent + 2 or not all(fields.values()):
+            raise CheckFailure("Telecom mCalls contains an unrecognized call record", "automation")
+        call = {name: match.group(1) for name, match in fields.items()}
+        component = call["connection_service"]
+        if component.startswith("ComponentInfo{"):
+            call["connection_service"] = component[len("ComponentInfo{"):-1]
+        if call["id"] in calls:
+            raise CheckFailure("Telecom mCalls contains a duplicate call ID", "automation")
+        calls[call["id"]] = call
+    raise CheckFailure("Telecom mCalls list is truncated before its boundary", "automation")
+
+
+def matches_test_handle(handle: str, number: str) -> bool:
+    """Corroborate the synthetic caller when Telecom masks all but its suffix."""
+    if not handle.startswith("tel:"):
+        return False
+    value = re.sub(r"[ +()-]", "", handle[4:])
+    if value == number:
+        return True
+    masked = re.fullmatch(r"\*+([0-9]{2,})", value)
+    return bool(masked and len(value) == len(number) and number.endswith(masked.group(1)))
+
+
 def bounds(node: ET.Element) -> tuple[int, int, int, int] | None:
     match = re.fullmatch(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", node.get("bounds", ""))
     if not match:
@@ -102,12 +165,16 @@ class Harness:
         self.guard_passed = False
         self.pin_set = False
         self.pin_verified = False
+        self.call_ids = {}
+        self.call_transitions = []
         self.logcat_process = None
         self.logcat_stream = None
         self.stage = "preflight"
         self.record = {
             "started_at": utc_now(), "serial": serial, "package": PACKAGE,
             "status": "running", "tests": [], "observations": {},
+            "call_state_source": "fresh dumpsys telecom CallsManager.mCalls only",
+            "call_transitions": self.call_transitions,
             "limits": ["No physical-device or Motorola firmware test", "No real carrier call", "No call audio test"],
         }
         self.command_log = self.output / "commands.log"
@@ -162,14 +229,37 @@ class Harness:
         self.record["tests"].append({"name": name, "status": "passed", "at": utc_now()})
         print(f"PASS: {name}", flush=True)
 
-    def call_state(self, number: str) -> str | None:
-        lines = self.emu("gsm", "list")
-        for line in lines.splitlines():
-            if number in re.sub(r"[ +()-]", "", line):
-                match = re.search(r":\s*([a-z_]+)\s*$", line, re.IGNORECASE)
-                if match:
-                    return match.group(1).lower()
-        return None
+    def live_calls(self) -> dict[str, dict[str, str]]:
+        data = self.shell("dumpsys", "telecom")
+        self.output.joinpath("last-telecom.txt").write_text(data, encoding="utf-8")
+        return parse_live_calls(data)
+
+    def validate_call_identity(self, call: dict[str, str], number: str):
+        if (call["connection_service"] != TELEPHONY_SERVICE or call["voip"] != "false"
+                or not matches_test_handle(call["handle"], number)):
+            raise CheckFailure(f"Current Telecom call does not match synthetic cellular caller {number}: {call}", "environment")
+
+    def record_call_state(self, number: str, state: str):
+        call_id = self.call_ids[number]
+        previous = next((item for item in reversed(self.call_transitions) if item["call_id"] == call_id), None)
+        if previous is None or previous["state"] != state:
+            self.call_transitions.append({"at": utc_now(), "number": number, "call_id": call_id, "state": state})
+
+    def call_state(self, number: str) -> str:
+        if number not in self.call_ids:
+            raise CheckFailure("Cannot assert state before binding a fresh Telecom call ID", "automation")
+        calls = self.live_calls()
+        call_id = self.call_ids[number]
+        if set(calls) - {call_id}:
+            raise CheckFailure(f"Unexpected additional current Telecom calls: {sorted(calls)}", "environment")
+        call = calls.get(call_id)
+        if call is None:
+            state = "REMOVED"
+        else:
+            self.validate_call_identity(call, number)
+            state = call["state"]
+        self.record_call_state(number, state)
+        return state
 
     def keyguard(self) -> dict[str, str]:
         state = parse_keyguard(self.shell("dumpsys", "window", "policy"))
@@ -250,6 +340,7 @@ class Harness:
             ("power.txt", ("shell", "dumpsys", "power")),
             ("trust.txt", ("shell", "dumpsys", "trust")),
             ("lock-settings.txt", ("shell", "dumpsys", "lock_settings")),
+            ("telecom.txt", ("shell", "dumpsys", "telecom")),
             ("gsm.txt", ("emu", "gsm", "list")),
         ):
             try:
@@ -349,15 +440,29 @@ class Harness:
         self.checkpoint(name)
 
     def incoming(self, number: str, name: str):
+        self.expect("empty current Telecom call list before injection", lambda: not self.live_calls(), category="environment")
         started = time.monotonic()
         self.emu("gsm", "call", number)
-        self.expect("virtual modem incoming call", lambda: self.call_state(number), category="environment")
+        def fresh_ringing_call():
+            calls = self.live_calls()
+            if not calls:
+                return None
+            if len(calls) != 1:
+                raise CheckFailure("Expected exactly one current synthetic Telecom call", "environment")
+            call = next(iter(calls.values()))
+            self.validate_call_identity(call, number)
+            if call["id"] in self.call_ids.values():
+                raise CheckFailure("Telecom reused a previous test call ID", "environment")
+            return call if call["state"] == "RINGING" else None
+        call = self.expect("fresh synthetic call RINGING in Telecom", fresh_ringing_call, category="environment")
+        self.call_ids[number] = call["id"]
+        self.record_call_state(number, "RINGING")
         self.expect("CallActivity becoming visible from the incoming event", lambda: self.is_resumed(CALL))
         tree, xml = self.wait_controls("Answer", "Decline")
         # The correct caller and controls must belong to this app, not the preloaded
         # dialer's UI. No direct activity launch is used for either incoming case.
         observed_numbers = [re.sub(r"\D", "", node.get("text", "")) for node in tree.iter("node") if node.get("package") == PACKAGE]
-        if not any(value.endswith(number[-10:]) for value in observed_numbers):
+        if number not in observed_numbers:
             raise CheckFailure(f"Incoming UI did not display the expected virtual caller {number}")
         locked = self.keyguard()
         if not self.secure_locked(locked):
@@ -365,7 +470,9 @@ class Harness:
         power = self.shell("dumpsys", "power")
         if not re.search(r"\bmWakefulness=Awake\b", power):
             raise CheckFailure("Incoming call activity did not wake the emulator screen")
-        self.observe(name, {"number": number, "seconds_until_controls": round(time.monotonic()-started, 2), "keyguard": locked})
+        if self.call_state(number) != "RINGING":
+            raise CheckFailure("The bound incoming Telecom call stopped ringing before any app action")
+        self.observe(name, {"number": number, "telecom_call_id": call["id"], "telecom_handle": call["handle"], "seconds_until_controls": round(time.monotonic()-started, 2), "keyguard": locked})
         self.checkpoint(name, xml)
 
     def run_cases(self):
@@ -375,11 +482,11 @@ class Harness:
         self.incoming(NUMBERS[0], "03-locked-incoming")
         self.passed("locked_incoming_wakes_screen_and_shows_correct_controls")
         self.tap("Answer")
-        self.expect("Answer making the virtual call active", lambda: self.call_state(NUMBERS[0]) == "active")
+        self.expect("Answer making the same Telecom call ACTIVE", lambda: self.call_state(NUMBERS[0]) == "ACTIVE")
         self.checkpoint("04-answered-call")
         self.passed("answer_button_connects_virtual_call")
         self.tap("End call")
-        self.expect("End call disconnecting the virtual call", lambda: self.call_state(NUMBERS[0]) is None)
+        self.expect("End call removing the same Telecom call", lambda: self.call_state(NUMBERS[0]) == "REMOVED")
         self.expect("call screen closing after hang-up", lambda: not self.is_resumed(CALL))
         if not self.secure_locked(self.keyguard()):
             raise CheckFailure("Secure device lock was not preserved after the locked call ended")
@@ -401,7 +508,7 @@ class Harness:
         self.observe("cold_process_pid_after_incoming", pid)
         self.passed("cold_background_incoming_restarts_app_and_shows_controls")
         self.tap("Decline")
-        self.expect("Decline removing the virtual incoming call", lambda: self.call_state(NUMBERS[1]) is None)
+        self.expect("Decline removing the same Telecom incoming call", lambda: self.call_state(NUMBERS[1]) == "REMOVED")
         self.expect("call screen closing after rejection", lambda: not self.is_resumed(CALL))
         if not self.secure_locked(self.keyguard()):
             raise CheckFailure("Secure device lock was not preserved after declining the locked call")
