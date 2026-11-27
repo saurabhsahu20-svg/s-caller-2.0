@@ -140,10 +140,10 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -accel-check | tee qa-results/acceleration.txt
           modem_args=()
           if [[ '${{ matrix.api }}' == '37' ]]; then
-            # The new modem's single inbound socket drops a second console call.
-            # Use the supported legacy backend while keeping Telecom assertions.
-            modem_args=(-feature -ModemSimulator)
-            printf '%s\n' '{"requested_mode":"legacy","feature_override":"-feature -ModemSimulator","reason":"Exercise multiple synthetic incoming calls through the normal Android Telecom framework"}' > qa-results/modem-mode.json
+            # Android 17 requires the default modern modem transport. Verbose logs
+            # expose its HOST port for a separate synthetic incoming-call session.
+            modem_args=(-verbose)
+            printf '%s\n' '{"requested_mode":"emulator_default","feature_override":null,"verbose_logging":true,"second_incoming_transport":"modern modem HOST remote session","reason":"Keep the Android 17 radio transport and exercise two real Telecom calls"}' > qa-results/modem-mode.json
           else
             printf '%s\n' '{"requested_mode":"emulator_default","feature_override":null}' > qa-results/modem-mode.json
           fi

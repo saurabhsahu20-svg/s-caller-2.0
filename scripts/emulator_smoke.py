@@ -13,7 +13,9 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
+import select
 import shlex
+import socket
 import subprocess
 import sys
 import time
@@ -38,6 +40,111 @@ class CheckFailure(RuntimeError):
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def parse_modem_host_port(text: str) -> int:
+    """Read the host REM0 listener, never the separate guest/RIL modem port."""
+    values = re.findall(r"(?m)^[^\r\n]*\bstarted modem simulator host server at port:\s*([^\s]+)\s*$", text)
+    if not values or len(set(values)) != 1 or not re.fullmatch(r"[0-9]{1,5}", values[0]):
+        raise CheckFailure("Emulator log has no unique valid modem HOST server port; boot this emulator with -verbose", "environment")
+    port = int(values[0])
+    if not 1024 <= port <= 65535:
+        raise CheckFailure("Emulator modem HOST port is outside the permitted unprivileged TCP range", "environment")
+    return port
+
+
+def remote_call_packet(number: str, state: int, *, handshake: bool = False) -> bytes:
+    """Only create a synthetic incoming call or explicitly clear it in teardown.
+
+    The AOSP host protocol uses five fields. State 4 creates an inbound session;
+    state 6 removes it. Answer, hold, swap and merge must come from the real app.
+    """
+    if number not in NUMBERS or type(state) is not int or state not in (4, 6):
+        raise CheckFailure("Refusing an unapproved remote modem number or state", "automation")
+    if handshake and state != 4:
+        raise CheckFailure("REM0 handshake is only permitted for a new incoming session", "automation")
+    prefix = "REM0" if handshake else ""
+    return f'{prefix}AT+REMOTECALL={state},0,0,"{number}",129\r'.encode("ascii")
+
+
+class RemoteModemCall:
+    """Own one host-side modem session without using its replies as a state oracle.
+
+    qemu's host listener is IPv6 loopback first, with an IPv4 loopback fallback.
+    Its console gsm-call wrapper keeps only one socket, so the second concurrent
+    synthetic call needs its own REM0 client. Keep that socket until final evidence
+    is collected; EOF alone does not remove a modem call, so cleanup sends state 6.
+    """
+    def __init__(self, number: str, port: int, report):
+        remote_call_packet(number, 4)
+        if type(port) is not int or not 1024 <= port <= 65535:
+            raise CheckFailure("Refusing an invalid modem HOST port", "automation")
+        self.number, self.port, self.report = number, port, report
+        self.connection = None
+        self.peer_closed = False
+
+    def event(self, kind: str, **details):
+        self.report({"at": utc_now(), "number": self.number, "event": kind, **details})
+
+    def start(self):
+        if self.connection is not None:
+            raise CheckFailure("Remote modem session was already started", "automation")
+        errors = []
+        for family, host in ((socket.AF_INET6, "::1"), (socket.AF_INET, "127.0.0.1")):
+            connection = None
+            try:
+                connection = socket.socket(family, socket.SOCK_STREAM)
+                connection.settimeout(3.0)
+                connection.connect((host, self.port))
+            except OSError as error:
+                errors.append(f"{host}: {error}")
+                if connection is not None:
+                    connection.close()
+                continue
+            self.connection = connection
+            self.event("connected", host=host, port=self.port)
+            try:
+                connection.sendall(remote_call_packet(self.number, 4, handshake=True))
+            except OSError as error:
+                # Keep the owned socket for explicit cleanup after diagnostics.
+                raise CheckFailure(f"Synthetic remote incoming injection failed: {error}", "environment") from error
+            self.event("incoming_state4_sent")
+            return
+        raise CheckFailure("Cannot reach this emulator's modem HOST loopback listener: " + "; ".join(errors), "environment")
+
+    def read_pending(self):
+        if self.connection is None or self.peer_closed:
+            return
+        # Responses are diagnostics only. Limit both time and bytes, and never
+        # wait for an OK: HandleRemoteCall does not acknowledge initial creation.
+        for _ in range(16):
+            try:
+                if not select.select([self.connection], [], [], 0)[0]:
+                    return
+                data = self.connection.recv(4096)
+            except OSError as error:
+                self.event("read_error", detail=str(error))
+                return
+            if not data:
+                self.peer_closed = True
+                self.event("peer_closed")
+                return
+            self.event("received", data=data.decode("ascii", errors="replace"))
+
+    def cleanup(self):
+        if self.connection is None:
+            return
+        try:
+            self.connection.sendall(remote_call_packet(self.number, 6))
+            self.event("cleanup_state6_sent")
+        except OSError as error:
+            self.event("cleanup_send_error", detail=str(error), peer_already_closed=self.peer_closed)
+            if not self.peer_closed:
+                raise CheckFailure(f"Remote modem cleanup failed for {self.number}: {error}", "environment") from error
+        finally:
+            self.connection.close()
+            self.connection = None
+            self.event("socket_closed")
 
 
 def parse_keyguard(text: str) -> dict[str, str]:
@@ -171,6 +278,8 @@ class Harness:
         self.pin_verified = False
         self.call_ids = {}
         self.call_transitions = []
+        self.remote_calls = {}
+        self.remote_events = []
         self.logcat_process = None
         self.logcat_stream = None
         self.stage = "preflight"
@@ -179,6 +288,7 @@ class Harness:
             "status": "running", "tests": [], "observations": {},
             "call_state_source": "fresh dumpsys telecom CallsManager.mCalls only",
             "call_transitions": self.call_transitions,
+            "remote_modem_events": self.remote_events,
             "limits": ["No physical-device or Motorola firmware test", "No real carrier call", "No call audio test"],
         }
         self.command_log = self.output / "commands.log"
@@ -239,9 +349,26 @@ class Harness:
         print(f"NOT EXERCISED: {name}: {reason}", flush=True)
 
     def live_calls(self) -> dict[str, dict[str, str]]:
+        for session in self.remote_calls.values():
+            session.read_pending()
         data = self.shell("dumpsys", "telecom")
         self.output.joinpath("last-telecom.txt").write_text(data, encoding="utf-8")
         return parse_live_calls(data)
+
+    def incoming_second_remote(self, number: str):
+        if not self.guard_passed or number != NUMBERS[3] or self.remote_calls:
+            raise CheckFailure("Remote injection is restricted to the second synthetic call on the guarded emulator", "automation")
+        try:
+            port = parse_modem_host_port(self.output.joinpath("emulator.log").read_text(encoding="utf-8", errors="replace"))
+        except OSError as error:
+            raise CheckFailure(f"Cannot read this emulator's startup log for its modem HOST port: {error}", "environment") from error
+        self.observe("second_call_transport", {"kind": "modem_host_remote_session", "port": port,
+                     "source": "this run's emulator.log", "state_oracle": "unchanged fresh Telecom mCalls assertions"})
+        session = RemoteModemCall(number, port, self.remote_events.append)
+        # Own the connection even if sending fails, so finish captures evidence
+        # before clearing this synthetic call and closing its socket.
+        self.remote_calls[number] = session
+        session.start()
 
     def validate_call_identity(self, call: dict[str, str], number: str):
         if (call["connection_service"] != TELEPHONY_SERVICE or call["voip"] != "false"
@@ -620,7 +747,7 @@ class Harness:
         self.tap("Answer")
         self.expect("first multi-call session ACTIVE", lambda: self.call_state(first) == "ACTIVE")
         self.checkpoint("11-multi-first-active")
-        self.emu("gsm", "call", second)
+        self.incoming_second_remote(second)
 
         def new_waiting_call():
             calls = self.live_calls()
@@ -735,7 +862,15 @@ class Harness:
                 except CheckFailure as error:
                     self.output.joinpath(suffix + ".error").write_text(str(error))
             cleanup_errors = []
+            for session in self.remote_calls.values():
+                session.read_pending()
+                try:
+                    session.cleanup()
+                except CheckFailure as error:
+                    cleanup_errors.append(str(error))
             for number in NUMBERS:
+                if number in self.remote_calls:
+                    continue
                 try:
                     self.emu("gsm", "cancel", number, check=False)
                 except CheckFailure as error:
