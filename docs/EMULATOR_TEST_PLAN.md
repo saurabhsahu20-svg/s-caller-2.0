@@ -41,7 +41,7 @@ Do not use an outbound Telecom call to a real number, call an emergency number, 
 | Cold background process | With no active call, put the app in the background and kill that background process. Verify that it is absent before generating the next incoming call. The system must recreate it and present the call. A force-stop is a different condition. |
 | Decline | Tapping the app's Decline control removes that exact system call ID from Telecom's live call records. |
 
-The harness installs and verifies a nonempty PIN during setup, then requires user 0's live TrustManager `deviceLocked=true` and window-policy `showing=true` before, during, and after each call. Android 17 omits the older window-policy `secure` dump field; missing TrustManager data still fails the check. PIN verification is never performed during a call. A screen-off observation by itself is insufficient proof of a secure lock. [7][8]
+The harness installs and verifies a nonempty PIN during setup, then requires user 0's live TrustManager `deviceLocked=true` and window-policy `showing=true` before, during, and after each call. Android 17 omits the older window-policy `secure` dump field. After End or Decline, the harness retries fresh diagnostics for up to 20 seconds because a busy framework can briefly return an empty TrustManager dump. Missing data never satisfies the assertion, and the retry does not send any lock, unlock or screen command. PIN verification is never performed during a call. A screen-off observation by itself is insufficient proof of a secure lock. [7][8]
 
 Record an unlocked heads-up-notification case separately if it is exercised; a posted notification alone does not prove that a banner was visually shown.
 

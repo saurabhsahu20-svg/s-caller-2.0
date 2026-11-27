@@ -12,7 +12,7 @@ This is a new implementation, not a patched copy of the old S Caller APK. It ins
 2. Open the latest successful run (green check).
 3. Under **Artifacts**, download **S-Caller-Premium-APK**. You must be signed into GitHub to download workflow artifacts.
 4. Extract the ZIP and install `S-Caller-Premium-2.0.2-preview.apk` on your phone. If Android asks, allow installation from the browser or file manager that you used.
-5. Open **S Caller Premium**, choose it as the default Phone app, and use its Setup screen to allow call notifications and the full-screen call permission when Android offers it.
+5. Open **S Caller Premium** and tap **Settings**. Choose S Caller Premium under **Default phone app**, allow **Call notifications** and **Calling permission**, and check **Incoming call alerts** for high-priority alerts/pop on screen. Enable **Full-screen incoming calls** when Android offers that setting. Return to **Settings** and confirm **Call setup complete**. **Contacts** and **Call history** are optional access for saved caller details and recent calls.
 6. Follow [the device test plan](docs/DEVICE_TEST_PLAN.md) before relying on this preview as your everyday phone app.
 
 If a workflow is red, it did not produce a verified APK. Open the failed step instead of downloading an older build and assuming it contains the latest changes. Manual builds can be started using **Actions → Build S Caller APK → Run workflow**.
@@ -24,6 +24,8 @@ The workflow creates a debug-signed APK for personal testing. It does not publis
 ### Runtime incoming-call checks
 
 After compilation, the workflow installs that run's exact APK in a clean Android 17 emulator. The call test exercises the real Android Telecom callbacks using virtual modem calls: locked-screen Answer/End Call, then incoming-call visibility and Decline after the app's background process is killed. It saves screenshots, UI hierarchies, system diagnostics and a machine-readable result in the **Android-17-call-smoke-evidence** artifact.
+
+**Verified for 2.0.2 preview:** all seven runtime checks passed in [run 46021921279](https://github.com/saurabhsahu20-svg/s-caller-2.0/actions/runs/46021921279). See [the verified build and runtime report](docs/BUILD_STATUS.md) for exact observations, APK identity and remaining device checks.
 
 These tests refuse physical devices and do not place real phone calls. Their result must be read from the workflow run; merely adding the test does not mean it passed. See [the emulator test plan](docs/EMULATOR_TEST_PLAN.md). Motorola device and carrier testing remains a separate acceptance gate.
 

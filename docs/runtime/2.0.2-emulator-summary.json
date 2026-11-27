@@ -1,0 +1,185 @@
+{
+  "started_at": "2026-11-27T15:10:03.516595+00:00",
+  "serial": "emulator-5554",
+  "package": "com.scaller.premium.preview",
+  "status": "passed",
+  "tests": [
+    {
+      "name": "app_launch_and_default_dialer_setup",
+      "status": "passed",
+      "at": "2026-11-27T15:10:22.023647+00:00"
+    },
+    {
+      "name": "locked_incoming_wakes_screen_and_shows_correct_controls",
+      "status": "passed",
+      "at": "2026-11-27T15:10:46.295286+00:00"
+    },
+    {
+      "name": "answer_button_connects_virtual_call",
+      "status": "passed",
+      "at": "2026-11-27T15:10:59.237277+00:00"
+    },
+    {
+      "name": "answered_call_keeps_app_alive_and_posts_ongoing_notification",
+      "status": "passed",
+      "at": "2026-11-27T15:10:59.237319+00:00"
+    },
+    {
+      "name": "end_call_button_disconnects_and_preserves_keyguard",
+      "status": "passed",
+      "at": "2026-11-27T15:11:10.377439+00:00"
+    },
+    {
+      "name": "cold_background_incoming_restarts_app_and_shows_controls",
+      "status": "passed",
+      "at": "2026-11-27T15:11:26.632940+00:00"
+    },
+    {
+      "name": "decline_button_rejects_virtual_call_and_preserves_keyguard",
+      "status": "passed",
+      "at": "2026-11-27T15:11:33.829117+00:00"
+    }
+  ],
+  "observations": {
+    "device": {
+      "ro.build.version.release": "17",
+      "ro.build.version.sdk": "37",
+      "ro.build.fingerprint": "google/sdk_gphone64_x86_64/emu64xa:17/CE2A.260420.051.A3/16571990:userdebug/dev-keys",
+      "ro.product.model": "sdk_gphone64_x86_64"
+    },
+    "virtual_modem": "gsm voice state: home\r\ngsm data state:  home\r\nOK\r\n",
+    "credential_verification": {
+      "user_id": 0,
+      "verified": true,
+      "method": "locksettings verify with nonempty test PIN during setup"
+    },
+    "02-before-locked-call": {
+      "showing": "true",
+      "occluded": "false",
+      "screenState": "SCREEN_STATE_OFF",
+      "interactiveState": "INTERACTIVE_STATE_SLEEP",
+      "credentialVerified": "true",
+      "deviceLocked": "true"
+    },
+    "03-locked-incoming": {
+      "number": "15551230001",
+      "telecom_call_id": "TC@1",
+      "telecom_handle": "tel:*********01",
+      "seconds_until_controls": 16.7,
+      "keyguard": {
+        "showing": "true",
+        "occluded": "true",
+        "screenState": "SCREEN_STATE_ON",
+        "interactiveState": "INTERACTIVE_STATE_AWAKE",
+        "credentialVerified": "true",
+        "deviceLocked": "true"
+      }
+    },
+    "answered_ongoing_notification": {
+      "key": "0|com.scaller.premium.preview|1003|s_call:de2dec15-278c-42a2-b9db-11dc9e3bca1c|10234",
+      "pid": "2418",
+      "source": "cmd notification list/get active records"
+    },
+    "after_end_keyguard": {
+      "keyguard": {
+        "showing": "true",
+        "occluded": "false",
+        "screenState": "SCREEN_STATE_ON",
+        "interactiveState": "INTERACTIVE_STATE_AWAKE",
+        "credentialVerified": "true",
+        "deviceLocked": "true"
+      },
+      "seconds_until_verified": 0.2
+    },
+    "cold_process": {
+      "pid_before_incoming": null,
+      "method": "am kill; never force-stop"
+    },
+    "06-before-cold-call": {
+      "showing": "true",
+      "occluded": "false",
+      "screenState": "SCREEN_STATE_ON",
+      "interactiveState": "INTERACTIVE_STATE_GOING_TO_SLEEP",
+      "credentialVerified": "true",
+      "deviceLocked": "true"
+    },
+    "07-cold-incoming": {
+      "number": "15551230002",
+      "telecom_call_id": "TC@2",
+      "telecom_handle": "tel:*********02",
+      "seconds_until_controls": 12.35,
+      "keyguard": {
+        "showing": "true",
+        "occluded": "true",
+        "screenState": "SCREEN_STATE_ON",
+        "interactiveState": "INTERACTIVE_STATE_AWAKE",
+        "credentialVerified": "true",
+        "deviceLocked": "true"
+      }
+    },
+    "cold_process_pid_after_incoming": "5069",
+    "after_decline_keyguard": {
+      "keyguard": {
+        "showing": "true",
+        "occluded": "true",
+        "screenState": "SCREEN_STATE_ON",
+        "interactiveState": "INTERACTIVE_STATE_AWAKE",
+        "credentialVerified": "true",
+        "deviceLocked": "true"
+      },
+      "seconds_until_verified": 0.28
+    }
+  },
+  "call_state_source": "fresh dumpsys telecom CallsManager.mCalls only",
+  "call_transitions": [
+    {
+      "at": "2026-11-27T15:10:33.800408+00:00",
+      "number": "15551230001",
+      "call_id": "TC@1",
+      "state": "RINGING"
+    },
+    {
+      "at": "2026-11-27T15:10:52.345886+00:00",
+      "number": "15551230001",
+      "call_id": "TC@1",
+      "state": "ACTIVE"
+    },
+    {
+      "at": "2026-11-27T15:11:02.476827+00:00",
+      "number": "15551230001",
+      "call_id": "TC@1",
+      "state": "DISCONNECTING"
+    },
+    {
+      "at": "2026-11-27T15:11:04.435759+00:00",
+      "number": "15551230001",
+      "call_id": "TC@1",
+      "state": "DISCONNECTED"
+    },
+    {
+      "at": "2026-11-27T15:11:08.421650+00:00",
+      "number": "15551230001",
+      "call_id": "TC@1",
+      "state": "REMOVED"
+    },
+    {
+      "at": "2026-11-27T15:11:14.206063+00:00",
+      "number": "15551230002",
+      "call_id": "TC@2",
+      "state": "RINGING"
+    },
+    {
+      "at": "2026-11-27T15:11:30.765637+00:00",
+      "number": "15551230002",
+      "call_id": "TC@2",
+      "state": "REMOVED"
+    }
+  ],
+  "limits": [
+    "No physical-device or Motorola firmware test",
+    "No real carrier call",
+    "No call audio test"
+  ],
+  "cleanup_errors": [],
+  "finished_at": "2026-11-27T15:11:35.934604+00:00"
+}
