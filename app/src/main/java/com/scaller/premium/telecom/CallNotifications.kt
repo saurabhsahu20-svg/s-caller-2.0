@@ -11,6 +11,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import com.scaller.premium.CallActivity
@@ -32,6 +33,7 @@ object CallNotifications {
     private const val CALL_ID = 1001
     private const val ONGOING_ID = 1003
     private const val MISSED_ID = 1002
+    private const val LOG_TAG = "SCallerNotifications"
 
     fun ensureChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -79,7 +81,6 @@ object CallNotifications {
         // fresh identity so FLAG_ONLY_ALERT_ONCE on an earlier low-priority card
         // cannot suppress the first heads-up/full-screen incoming presentation.
         manager.cancel(TAG_PREFIX + info.id, if (ringing) ONGOING_ID else CALL_ID)
-        val person = Person.Builder().setName(info.displayName.ifBlank { "Unknown caller" }).setImportant(true).build()
         val content = activityIntent(context, info.id, ACTION_VIEW)
         val stateLabel = if (info.requiresAccountSelection) "Choose a SIM to call" else when (info.state) {
             CallStatus.RINGING -> "Incoming call"
@@ -110,6 +111,7 @@ object CallNotifications {
             .setColor(Color.rgb(69, 130, 255))
             .setAllowSystemGeneratedContextualActions(false)
         if (ringing) {
+            val person = Person.Builder().setName(info.displayName.ifBlank { "Unknown caller" }).setImportant(true).build()
             // Both full-screen and Answer target the Activity directly: no notification trampoline.
             builder.setFullScreenIntent(content, true)
                 .setStyle(NotificationCompat.CallStyle.forIncomingCall(
@@ -117,15 +119,24 @@ object CallNotifications {
                     activityIntent(context, info.id, ACTION_ANSWER),
                 ))
         } else {
-            builder.setStyle(NotificationCompat.CallStyle.forOngoingCall(
-                person, actionIntent(context, info.id, ACTION_HANG_UP),
-            ))
+            // A Telecom-bound InCallService is not a foreground service. Android 17
+            // rejects ongoing CallStyle without FGS/job/FSI eligibility. An ordinary
+            // CATEGORY_CALL notification keeps controls available without adding a
+            // misleading full-screen intent or an unnecessary foreground service.
+            builder.addAction(R.drawable.ic_call_notification, "End call",
+                actionIntent(context, info.id, ACTION_HANG_UP))
             if (info.connectTimeMillis > 0) builder.setWhen(info.connectTimeMillis).setUsesChronometer(true)
         }
         return try {
             manager.notify(TAG_PREFIX + info.id, if (ringing) CALL_ID else ONGOING_ID, builder.build())
-            manager.areNotificationsEnabled() && manager.getNotificationChannel(channel)?.importance != NotificationManager.IMPORTANCE_NONE
-        } catch (_: SecurityException) {
+            manager.areNotificationsEnabled() && manager.getNotificationChannel(channel)?.let {
+                it.importance != NotificationManager.IMPORTANCE_NONE
+            } == true
+        } catch (failure: RuntimeException) {
+            // NotificationManager may throw SecurityException or reject a notification
+            // with IllegalArgumentException. Either must leave Telecom and call UI alive.
+            // Report failure to the controller; never claim a notification was displayed.
+            logPostFailure("Call", failure)
             false
         }
     }
@@ -174,7 +185,13 @@ object CallNotifications {
                 PendingIntent.getActivity(context, info.id.hashCode(), dial,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         }
-        try { manager.notify("missed:${info.id}", MISSED_ID, builder.build()) } catch (_: SecurityException) { /* Permission may be revoked mid-call. */ }
+        try { manager.notify("missed:${info.id}", MISSED_ID, builder.build()) }
+        catch (failure: RuntimeException) { logPostFailure("Missed-call", failure) }
+    }
+
+    private fun logPostFailure(kind: String, failure: RuntimeException) {
+        // Do not write the exception payload, call identifier or phone number to logs.
+        Log.w(LOG_TAG, "$kind notification was not posted (${failure.javaClass.simpleName}).")
     }
 
     private fun activityIntent(context: Context, id: String, action: String): PendingIntent {

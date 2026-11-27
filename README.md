@@ -2,7 +2,7 @@
 
 A fresh, native Android phone app with an AMOLED black and electric blue interface. The first version focuses on showing incoming calls reliably through Android Telecom, rather than trying to display a generic overlay over other apps.
 
-**Version:** 2.0.1 preview · **Android:** 8.0+ (API 26) · **Target SDK:** Android 17 / API 37 · **Package for testing:** `com.scaller.premium.preview`.
+**Version:** 2.0.2 preview · **Android:** 8.0+ (API 26) · **Target SDK:** Android 17 / API 37 · **Package for testing:** `com.scaller.premium.preview`.
 
 This is a new implementation, not a patched copy of the old S Caller APK. It installs alongside the old app. The old app's private data and signing key are not reused.
 
@@ -11,7 +11,7 @@ This is a new implementation, not a patched copy of the old S Caller APK. It ins
 1. Open **Actions → Build S Caller APK**.
 2. Open the latest successful run (green check).
 3. Under **Artifacts**, download **S-Caller-Premium-APK**. You must be signed into GitHub to download workflow artifacts.
-4. Extract the ZIP and install `S-Caller-Premium-2.0.1-preview.apk` on your phone. If Android asks, allow installation from the browser or file manager that you used.
+4. Extract the ZIP and install `S-Caller-Premium-2.0.2-preview.apk` on your phone. If Android asks, allow installation from the browser or file manager that you used.
 5. Open **S Caller Premium**, choose it as the default Phone app, and use its Setup screen to allow call notifications and the full-screen call permission when Android offers it.
 6. Follow [the device test plan](docs/DEVICE_TEST_PLAN.md) before relying on this preview as your everyday phone app.
 

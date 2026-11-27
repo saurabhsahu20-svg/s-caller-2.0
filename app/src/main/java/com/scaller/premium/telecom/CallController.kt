@@ -134,7 +134,7 @@ object CallController {
             visible.forEach { if (!CallNotifications.show(context, it)) notificationsAvailable = false }
             shownIds.clear()
             shownIds.addAll(ids)
-            if (!notificationsAvailable) message("Call notifications are disabled. Open Settings to allow them.")
+            if (!notificationsAvailable) message("Call notification unavailable. Check notification settings or reopen S Caller.")
             context.updateProximity()
         }
         if (visible.isEmpty()) mutableState.value = CallUiState()

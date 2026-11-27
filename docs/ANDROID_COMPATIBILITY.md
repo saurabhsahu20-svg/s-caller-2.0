@@ -27,7 +27,9 @@ The application replaces the phone **interface** while Android Telecom owns the 
 
 New ringing calls publish a high-importance incoming notification. Its explicit activity PendingIntent can display the call screen when Android decides full-screen presentation is appropriate. An unlocked phone may show a heads-up call notification instead. Full-screen appearance on every unlocked call is not the acceptance criterion. [5]
 
-CallStyle supplies Answer/Decline or Hang up controls. Internal actions use explicit immutable PendingIntents and per-call identity. An action for a removed call must never operate on a later call. This identity check is a project design requirement. [6]
+Incoming CallStyle supplies Answer/Decline controls and is paired with the full-screen intent. Non-ringing calls use a standard CATEGORY_CALL notification with an End call action, return-to-call content intent and connected-call chronometer. Android 17 rejected the previous ongoing CallStyle because this system-bound InCallService is not a started foreground service or an eligible job and the ongoing notification has no full-screen intent. This was reproduced when answering a locked-screen call and corrected in version 2.0.2. [6][14]
+
+Internal actions use explicit immutable PendingIntents and per-call identity. An action for a removed call must never operate on a later call. A notification-posting rejection is reported without crashing the call controller. The main app also provides Return to call; on Android 14 and later an ordinary ongoing notification can be dismissed individually while unlocked, unlike the CallStyle exception. Dismissing this notification does not end the call. [13]
 
 Full-screen access is separately controllable on Android 14 and newer. The app checks `canUseFullScreenIntent()` and offers the appropriate system settings screen. It must not try to override a user's denial. [7] The notification permission and the call channel's importance are also checked; selecting a default dialer is not a substitute for verifying the effective notification settings. [8]
 
@@ -67,3 +69,5 @@ Android 17 changes include memory constraints and changes affecting private fram
 10. [Android 17 changes affecting all apps](https://developer.android.com/about/versions/17/behavior-changes-all)
 11. [Android 17 changes for targeting apps](https://developer.android.com/about/versions/17/behavior-changes-17)
 12. [AndroidX source: support minor API levels in compile SDK configuration](https://android.googlesource.com/platform/frameworks/support/+/81266c100b82d4ac14da033776c3ef8890e242f3)
+13. [Android 14 ongoing-notification dismissal behavior](https://developer.android.com/about/versions/14/behavior-changes-all#non-dismissable-notifications)
+14. [AOSP notification eligibility enforcement](https://android.googlesource.com/platform/frameworks/base/+/main/services/core/java/com/android/server/notification/NotificationManagerService.java)

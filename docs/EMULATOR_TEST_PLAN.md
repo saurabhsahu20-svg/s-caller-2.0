@@ -37,6 +37,7 @@ Do not use an outbound Telecom call to a real number, call an emergency number, 
 | Role and permission preconditions | The system reports S Caller Premium as the default dialer; the needed effective permissions and full-screen access are recorded. |
 | Incoming call with screen asleep | The device is put to sleep first; a virtual incoming call causes the actual S Caller `CallActivity` to become visible without the test launching it. Answer and Decline are usable UI controls. |
 | Answer and end | Tapping the app's Answer control changes the same system call ID to ACTIVE in Telecom's current live calls; tapping End call must remove it from that collection. A screen-only label change is insufficient. |
+| Answer-transition regression | The app PID remains unchanged and NotificationManager's active notification list contains the exact user/package/UID key for ongoing call notification 1003. Save that notification record; catching a posting exception alone is insufficient. |
 | Cold background process | With no active call, put the app in the background and kill that background process. Verify that it is absent before generating the next incoming call. The system must recreate it and present the call. A force-stop is a different condition. |
 | Decline | Tapping the app's Decline control removes that exact system call ID from Telecom's live call records. |
 

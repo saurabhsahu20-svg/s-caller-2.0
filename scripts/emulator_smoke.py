@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -261,6 +262,31 @@ class Harness:
         self.record_call_state(number, state)
         return state
 
+    def assert_ongoing_notification(self, expected_pid: str):
+        # NotificationShellCmd.list reads the active mNotificationsByKey map.
+        # Check the exact user/package/id/tag/uid key, not historical dump text.
+        package_listing = self.shell("cmd", "package", "list", "packages", "-U", PACKAGE)
+        identities = re.findall(r"(?m)^package:" + re.escape(PACKAGE) + r" uid:(\d+)\s*$", package_listing)
+        if len(identities) != 1:
+            raise CheckFailure("Could not establish installed app UID for notification check", "automation")
+        pattern = re.compile(r"0\|" + re.escape(PACKAGE) + r"\|1003\|s_call:[0-9a-f-]{36}\|" + identities[0])
+
+        def present():
+            if not expected_pid or self.shell("pidof", PACKAGE, check=False).strip() != expected_pid:
+                raise CheckFailure("App process died or restarted after answering the call")
+            listing = self.shell("cmd", "notification", "list")
+            self.output.joinpath("04-answered-notification-keys.txt").write_text(listing)
+            keys = [line.strip() for line in listing.splitlines() if pattern.fullmatch(line.strip())]
+            return keys[0] if len(keys) == 1 else None
+
+        key = self.expect("live app process and active ongoing call notification 1003", present, timeout=20)
+        # ADB shell joins arguments into a remote shell command; key separators
+        # must remain literal pipes rather than becoming a shell pipeline.
+        detail = self.shell("cmd", "notification", "get", shlex.quote(key))
+        self.output.joinpath("04-answered-notification.txt").write_text(detail)
+        self.output.joinpath("04-answered-notifications.txt").write_text(self.shell("dumpsys", "notification", "--noredact"))
+        self.observe("answered_ongoing_notification", {"key": key, "pid": expected_pid, "source": "cmd notification list/get active records"})
+
     def keyguard(self) -> dict[str, str]:
         state = parse_keyguard(self.shell("dumpsys", "window", "policy"))
         locked = parse_device_locked(self.shell("dumpsys", "trust"), user_id=0)
@@ -481,10 +507,13 @@ class Harness:
         self.sleep_locked("02-before-locked-call")
         self.incoming(NUMBERS[0], "03-locked-incoming")
         self.passed("locked_incoming_wakes_screen_and_shows_correct_controls")
+        answer_pid = self.shell("pidof", PACKAGE, check=False).strip()
         self.tap("Answer")
         self.expect("Answer making the same Telecom call ACTIVE", lambda: self.call_state(NUMBERS[0]) == "ACTIVE")
+        self.assert_ongoing_notification(answer_pid)
         self.checkpoint("04-answered-call")
         self.passed("answer_button_connects_virtual_call")
+        self.passed("answered_call_keeps_app_alive_and_posts_ongoing_notification")
         self.tap("End call")
         self.expect("End call removing the same Telecom call", lambda: self.call_state(NUMBERS[0]) == "REMOVED")
         self.expect("call screen closing after hang-up", lambda: not self.is_resumed(CALL))
