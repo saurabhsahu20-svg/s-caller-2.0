@@ -70,6 +70,19 @@ Run I1-I6 with a saved contact and an unsaved number. Record observed time from 
 | C11 | Reopen call screen from its ongoing notification, rotate, and press Back. | No duplicate call screen, state reset, or accidental hang-up. |
 | C12 | Remove SIM, use airplane mode, or attempt a carrier-rejected ordinary number. | System failure is presented honestly; app remains responsive and clears ended state. |
 
+## Swipe to call and message
+
+| ID | Action | Expected result |
+| --- | --- | --- |
+| W1 | Right-swipe a saved contact or recent call and release past the action threshold. | Green Call is revealed; the exact row's number follows the existing Phone permission and SIM-selection flow once. |
+| W2 | Left-swipe the same row and release past the threshold. | Blue Message is revealed; the phone's SMS app opens with that single number selected. No message is sent automatically. |
+| W3 | Make a short horizontal drag, cancel a drag, or pull back before releasing. | Row returns to its starting place without calling or opening SMS. |
+| W4 | Scroll Contacts and Recents vertically through the rows. | List scrolls normally without activating either swipe action. |
+| W5 | Return from SMS or finish a call, then swipe the same row again. | Row remains present and reusable, with no repeated action from the earlier swipe. |
+| W6 | Use the visible Call/Message buttons and TalkBack actions. | Each action targets the correct row; swiping is optional. |
+| W7 | View a private/withheld recent caller with no number. | No call/message action is available for that row. |
+| W8 | Test a country prefix, a formatted saved number, and a device without an enabled SMS app. | Valid recipient is preserved; unavailable messaging produces a useful message without a crash. |
+
 ## Presentation, privacy, and robustness
 
 - Test 200% font scale, large display size, portrait and landscape. Caller details and call controls remain accessible and do not overlap system navigation.

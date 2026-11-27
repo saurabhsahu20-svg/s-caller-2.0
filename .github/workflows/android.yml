@@ -35,14 +35,14 @@ jobs:
       - name: Build and verify preview APK
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+          ./gradlew --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug
       - name: Name and verify installable APK
         run: |
           mkdir -p delivery
-          cp app/build/outputs/apk/debug/app-debug.apk delivery/S-Caller-Premium-2.0.2-preview.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose delivery/S-Caller-Premium-2.0.2-preview.apk
+          cp app/build/outputs/apk/debug/app-debug.apk delivery/S-Caller-Premium-2.1.0-preview.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose delivery/S-Caller-Premium-2.1.0-preview.apk
           cd delivery
-          sha256sum S-Caller-Premium-2.0.2-preview.apk > SHA256SUMS.txt
+          sha256sum S-Caller-Premium-2.1.0-preview.apk > SHA256SUMS.txt
       - name: Downloadable preview APK
         uses: actions/upload-artifact@v4
         with:
@@ -50,6 +50,13 @@ jobs:
           path: delivery/
           if-no-files-found: error
           retention-days: 30
+      - name: Gesture and SMS test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: swipe-instrumentation-apk
+          path: app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+          retention-days: 14
       - name: Verification reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -63,7 +70,7 @@ jobs:
           retention-days: 14
 
   incoming-call-smoke:
-    name: Android 17 incoming call smoke test
+    name: Android 17 swipe and incoming call tests
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -84,6 +91,11 @@ jobs:
         with:
           name: S-Caller-Premium-APK
           path: delivery
+      - name: Download matching instrumentation APK
+        uses: actions/download-artifact@v4
+        with:
+          name: swipe-instrumentation-apk
+          path: test-apk
       - name: Verify APK checksum
         working-directory: delivery
         run: sha256sum --check SHA256SUMS.txt
@@ -129,9 +141,13 @@ jobs:
           else:
               raise SystemExit("Android emulator did not boot within four minutes")
           PY
-      - name: Install preview and exercise real Telecom callbacks
+      - name: Install preview and run swipe and SMS tests
         run: |
-          "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 install -r delivery/S-Caller-Premium-2.0.2-preview.apk
+          "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 install -r delivery/S-Caller-Premium-2.1.0-preview.apk
+          "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 install -r test-apk/app-debug-androidTest.apk
+          python3 scripts/run_instrumentation.py --adb "$ANDROID_HOME/platform-tools/adb" --output qa-results
+      - name: Exercise real Telecom callbacks
+        run: |
           python3 scripts/emulator_smoke.py --adb "$ANDROID_HOME/platform-tools/adb" --serial emulator-5554 --output qa-results
       - name: Runtime call evidence
         if: always()

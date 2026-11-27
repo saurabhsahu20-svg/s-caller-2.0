@@ -16,7 +16,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-enum class Symbol { PHONE, END_CALL, KEYPAD, CONTACTS, RECENTS, SETTINGS, SEARCH, CLOSE, CHECK, SHIELD, VOLUME, MIC, HOLD, BACKSPACE, PLUS, CHEVRON, SIM, BELL, LOCK, ARROW_BACK, INCOMING, OUTGOING, MISSED }
+enum class Symbol { PHONE, END_CALL, KEYPAD, CONTACTS, RECENTS, SETTINGS, SEARCH, CLOSE, CHECK, SHIELD, VOLUME, MIC, HOLD, BACKSPACE, PLUS, CHEVRON, SIM, BELL, LOCK, ARROW_BACK, INCOMING, OUTGOING, MISSED, MESSAGE }
 
 /** Small original vector drawings, so the APK does not ship a large icon pack. */
 @Composable
@@ -57,6 +57,10 @@ fun SIcon(symbol: Symbol, modifier: Modifier = Modifier, color: Color = Material
                 Symbol.INCOMING -> { ln(18f, 5f, 6f, 17f); ln(6f, 17f, 6f, 8f); ln(6f, 17f, 15f, 17f) }
                 Symbol.OUTGOING -> { ln(6f, 19f, 18f, 7f); ln(18f, 7f, 18f, 16f); ln(18f, 7f, 9f, 7f) }
                 Symbol.MISSED -> { ln(4f, 7f, 12f, 15f); ln(12f, 15f, 20f, 7f); ln(4f, 7f, 4f, 14f); ln(4f, 7f, 11f, 7f) }
+                Symbol.MESSAGE -> {
+                    drawPath(Path().apply { moveTo(5f, 3f); lineTo(19f, 3f); quadraticBezierTo(22f, 3f, 22f, 6f); lineTo(22f, 15f); quadraticBezierTo(22f, 18f, 19f, 18f); lineTo(9f, 18f); lineTo(3f, 22f); lineTo(3f, 17f); quadraticBezierTo(2f, 16f, 2f, 14f); lineTo(2f, 6f); quadraticBezierTo(2f, 3f, 5f, 3f); close() }, color, style = line)
+                    ln(7f, 8f, 17f, 8f); ln(7f, 12f, 14f, 12f)
+                }
             }
         }
     }

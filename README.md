@@ -2,7 +2,7 @@
 
 A fresh, native Android phone app with an AMOLED black and electric blue interface. The first version focuses on showing incoming calls reliably through Android Telecom, rather than trying to display a generic overlay over other apps.
 
-**Version:** 2.0.2 preview · **Android:** 8.0+ (API 26) · **Target SDK:** Android 17 / API 37 · **Package for testing:** `com.scaller.premium.preview`.
+**Version:** 2.1.0 preview · **Android:** 8.0+ (API 26) · **Target SDK:** Android 17 / API 37 · **Package for testing:** `com.scaller.premium.preview`.
 
 This is a new implementation, not a patched copy of the old S Caller APK. It installs alongside the old app. The old app's private data and signing key are not reused.
 
@@ -11,7 +11,7 @@ This is a new implementation, not a patched copy of the old S Caller APK. It ins
 1. Open **Actions → Build S Caller APK**.
 2. Open the latest successful run (green check).
 3. Under **Artifacts**, download **S-Caller-Premium-APK**. You must be signed into GitHub to download workflow artifacts.
-4. Extract the ZIP and install `S-Caller-Premium-2.0.2-preview.apk` on your phone. If Android asks, allow installation from the browser or file manager that you used.
+4. Extract the ZIP and install `S-Caller-Premium-2.1.0-preview.apk` on your phone. If Android asks, allow installation from the browser or file manager that you used.
 5. Open **S Caller Premium** and tap **Settings**. Choose S Caller Premium under **Default phone app**, allow **Call notifications** and **Calling permission**, and check **Incoming call alerts** for high-priority alerts/pop on screen. Enable **Full-screen incoming calls** when Android offers that setting. Return to **Settings** and confirm **Call setup complete**. **Contacts** and **Call history** are optional access for saved caller details and recent calls.
 6. Follow [the device test plan](docs/DEVICE_TEST_PLAN.md) before relying on this preview as your everyday phone app.
 
@@ -25,9 +25,15 @@ The workflow creates a debug-signed APK for personal testing. It does not publis
 
 After compilation, the workflow installs that run's exact APK in a clean Android 17 emulator. The call test exercises the real Android Telecom callbacks using virtual modem calls: locked-screen Answer/End Call, then incoming-call visibility and Decline after the app's background process is killed. It saves screenshots, UI hierarchies, system diagnostics and a machine-readable result in the **Android-17-call-smoke-evidence** artifact.
 
-**Verified for 2.0.2 preview:** all seven runtime checks passed in [run 46021921279](https://github.com/saurabhsahu20-svg/s-caller-2.0/actions/runs/46021921279). See [the verified build and runtime report](docs/BUILD_STATUS.md) for exact observations, APK identity and remaining device checks.
+The workflow also runs Compose gesture tests and Android SMS-intent checks before the call tests. The app and instrumentation APK are built together so their signatures match. Gesture checks use callbacks and SMS checks intercept launch intents; they do not place real outgoing calls or send messages. See [the current build report](docs/BUILD_STATUS.md) for actual results. The [2.0.2 baseline report](docs/BUILD_2.0.2.md) remains available separately.
 
 These tests refuse physical devices and do not place real phone calls. Their result must be read from the workflow run; merely adding the test does not mean it passed. See [the emulator test plan](docs/EMULATOR_TEST_PLAN.md). Motorola device and carrier testing remains a separate acceptance gate.
+
+## Swipe to call or message
+
+In **Contacts** or **Recents**, slide a person's row to the **right** and release to call. Slide to the **left** and release to open your phone's SMS app with that number selected. The row reveals a green **Call** or blue **Message** action as you move it, then returns to its place.
+
+A short or cancelled drag does not activate a swipe action, and normal vertical scrolling remains available. The original tap-to-call behavior stays available; the row also has visible Call and Message buttons and TalkBack actions. Private entries without a number have no call/message action. Message composition does not send anything automatically and does not need SMS permission in S Caller.
 
 ## Implemented scope
 
@@ -37,6 +43,7 @@ These tests refuse physical devices and do not place real phone calls. Their res
 - Incoming, outgoing and ongoing call screens; mute, speaker, hold/resume and DTMF keypad where supported by the call.
 - Multiple calls tracked separately so that a stale notification cannot act on a different call.
 - Device contacts and recent call history, with permission-aware loading (up to 2,000 contact-number rows and the latest 200 calls in this preview).
+- Swipe right to call and left to compose an SMS from Contacts and Recents, with visible buttons and accessibility alternatives.
 - Outgoing calls through `TelecomManager.placeCall`; account selection when multiple calling accounts are available.
 - A setup screen that reports actual default-phone, notification and full-screen status.
 
@@ -62,6 +69,8 @@ sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
 Set the Android SDK location in `local.properties` (`sdk.dir=/absolute/path/to/android-sdk`) or use the usual Android SDK environment configuration. Do not commit `local.properties`.
 
 On Windows use `gradlew.bat`.
+
+To run the gesture and SMS instrumentation tests on a connected disposable emulator, use `./gradlew :app:connectedDebugAndroidTest`. CI installs the matching prebuilt app/test APKs and runs AndroidJUnitRunner directly; it records the full runner output and requires a complete successful result, including a success record for each test.
 
 The project pins AGP 9.1.1, Gradle 9.3.1, the built-in Kotlin 2.2.10 toolchain and Compose compiler 2.2.10. See [Android compatibility notes](docs/ANDROID_COMPATIBILITY.md) for the official documentation and the SDK 37.0 package distinction.
 

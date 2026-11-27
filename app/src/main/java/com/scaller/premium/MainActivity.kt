@@ -158,6 +158,11 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, appear
         if (!access.defaultPhone || !access.calling) { destination = Destination.SETTINGS; message("Calling access changed. Review setup and try again."); return }
         DialerActions.placeCall(context, number, account?.handle).onFailure { message(it.message ?: "The call could not be placed. Check SIM and calling permissions.") }
     }
+    fun composeMessage(number: String) {
+        DialerActions.composeMessage(context, number).onFailure {
+            message(it.message ?: "Could not open a messaging app.")
+        }
+    }
 
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) refreshAccess() }
@@ -243,7 +248,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, appear
                                 Spacer(Modifier.height(16.dp))
                             }
                             OutlinedTextField(value = search, onValueChange = { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(if (destination == Destination.CONTACTS) "Search contacts" else "Search recent calls") }, leadingIcon = { SIcon(Symbol.SEARCH, color = MaterialTheme.colorScheme.onSurfaceVariant) }, shape = RoundedCornerShape(18.dp), trailingIcon = { if (search.isNotEmpty()) IconButton(onClick = { search = "" }) { SIcon(Symbol.CLOSE, description = "Clear search") } })
-                            Spacer(Modifier.height(16.dp))
+                            Text("Swipe right to call · left to message", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, bottom = 12.dp))
                         }
                         val contactsPage = destination == Destination.CONTACTS
                         val granted = if (contactsPage) access.contacts else access.history
@@ -255,14 +260,18 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, appear
                                 val filtered = remember(contacts, search) { contacts.filter { it.name.contains(search, true) || it.number.contains(search) } }
                                 if (filtered.isEmpty()) EmptyState(Symbol.CONTACTS, if (search.isEmpty()) "Your contacts will appear here" else "No matching contacts", if (search.isEmpty()) "Save a contact in your phone's contacts app to get started." else "Try a different name or number.")
                                 else LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 20.dp)) {
-                                    items(filtered, key = { "${it.id}:${it.number}" }) { entry -> ContactRow(entry) { requestCall(entry.number) } }
+                                    items(filtered, key = { "${it.id}:${it.number}" }) { entry ->
+                                        ContactRow(entry, onCall = { requestCall(entry.number) }, onMessage = { composeMessage(entry.number) })
+                                    }
                                 }
                             }
                             else -> {
                                 val filtered = remember(recents, search) { recents.filter { it.name.contains(search, true) || it.number.contains(search) } }
                                 if (filtered.isEmpty()) EmptyState(Symbol.RECENTS, if (search.isEmpty()) "A fresh start" else "No matching calls", if (search.isEmpty()) "Your recent calls appear here after your first conversation." else "Try a different name or number.", if (search.isEmpty()) "Open keypad" else null, { destination = Destination.KEYPAD })
                                 else LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 20.dp)) {
-                                    items(filtered, key = { it.id }) { entry -> RecentRow(entry) { requestCall(entry.number) } }
+                                    items(filtered, key = { it.id }) { entry ->
+                                        RecentRow(entry, onCall = { requestCall(entry.number) }, onMessage = { composeMessage(entry.number) })
+                                    }
                                 }
                             }
                         }
@@ -288,30 +297,41 @@ private fun SetupBanner(access: DeviceAccess, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ContactRow(contact: ContactEntry, onCall: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = onCall).padding(horizontal = 12.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-        ContactAvatar(contact.name, contact.photoUri)
-        Column(Modifier.weight(1f).padding(horizontal = 13.dp)) { Text(contact.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(contact.number, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        SIcon(Symbol.PHONE, color = MaterialTheme.colorScheme.primary, description = "Call ${contact.name}")
+private fun ContactRow(contact: ContactEntry, onCall: () -> Unit, onMessage: () -> Unit) {
+    val title = contact.name.ifBlank { contact.number }
+    SwipeActionRow(label = title, onCall = onCall, onMessage = onMessage, enabled = contact.number.isNotBlank()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            ContactAvatar(contact.name, contact.photoUri)
+            Column(Modifier.weight(1f).padding(horizontal = 13.dp)) { Text(contact.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(contact.number, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            if (contact.number.isNotBlank()) {
+                IconButton(onClick = onMessage) { SIcon(Symbol.MESSAGE, color = MaterialTheme.colorScheme.primary, description = "Message $title") }
+                IconButton(onClick = onCall) { SIcon(Symbol.PHONE, color = MaterialTheme.colorScheme.primary, description = "Call $title") }
+            }
+        }
     }
 }
 
 @Composable
-private fun RecentRow(call: RecentCall, onCall: () -> Unit) {
+private fun RecentRow(call: RecentCall, onCall: () -> Unit, onMessage: () -> Unit) {
     val missed = call.type == CallLog.Calls.MISSED_TYPE
     val title = call.name.ifBlank { call.number.ifBlank { "Private number" } }
     val type = when (call.type) { CallLog.Calls.INCOMING_TYPE -> "Incoming"; CallLog.Calls.OUTGOING_TYPE -> "Outgoing"; CallLog.Calls.MISSED_TYPE -> "Missed"; CallLog.Calls.REJECTED_TYPE -> "Declined"; CallLog.Calls.BLOCKED_TYPE -> "Blocked"; else -> "Call" }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(enabled = call.number.isNotBlank(), onClick = onCall).padding(horizontal = 12.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-        ContactAvatar(title)
-        Column(Modifier.weight(1f).padding(horizontal = 13.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SIcon(if (missed) Symbol.MISSED else if (call.type == CallLog.Calls.OUTGOING_TYPE) Symbol.OUTGOING else Symbol.INCOMING, Modifier.size(13.dp), if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(5.dp))
-                Text("$type · ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(call.timestamp))}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    SwipeActionRow(label = title, onCall = onCall, onMessage = onMessage, enabled = call.number.isNotBlank()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            ContactAvatar(title)
+            Column(Modifier.weight(1f).padding(horizontal = 13.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SIcon(if (missed) Symbol.MISSED else if (call.type == CallLog.Calls.OUTGOING_TYPE) Symbol.OUTGOING else Symbol.INCOMING, Modifier.size(13.dp), if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(5.dp))
+                    Text("$type · ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(call.timestamp))}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (call.number.isNotBlank()) {
+                IconButton(onClick = onMessage) { SIcon(Symbol.MESSAGE, color = MaterialTheme.colorScheme.primary, description = "Message $title") }
+                IconButton(onClick = onCall) { SIcon(Symbol.PHONE, color = MaterialTheme.colorScheme.primary, description = "Call $title") }
             }
         }
-        if (call.number.isNotBlank()) IconButton(onClick = onCall) { SIcon(Symbol.PHONE, color = MaterialTheme.colorScheme.primary, description = "Call $title") }
     }
 }
 
@@ -391,7 +411,7 @@ private fun SettingsScreen(access: DeviceAccess, appearance: String, onAppearanc
         Text("If a permission was declined more than once, enable it from app settings. Android may show an incoming-call banner while your phone is unlocked; tap it to open the call screen.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
         Row(verticalAlignment = Alignment.CenterVertically) { SIcon(Symbol.SHIELD, color = MaterialTheme.colorScheme.secondary); Spacer(Modifier.width(10.dp)); Text("Your contacts stay on your device", style = MaterialTheme.typography.labelLarge) }
-        Text("S Caller Premium · 2.0 preview\nA fresh native Android dialer. No account required.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 20.dp))
+        Text("S Caller Premium · ${BuildConfig.VERSION_NAME}\nA fresh native Android dialer. No account required.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 20.dp))
     }
 }
 
