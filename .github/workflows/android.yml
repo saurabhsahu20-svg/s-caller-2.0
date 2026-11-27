@@ -67,6 +67,8 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      ANDROID_AVD_HOME: ${{ github.workspace }}/.ci-avd
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -90,6 +92,7 @@ jobs:
       - name: Install official Android 17 emulator image
         run: |
           mkdir -p qa-results
+          mkdir -p "$ANDROID_AVD_HOME"
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmdline-tools;20.0"
@@ -99,10 +102,13 @@ jobs:
           subprocess.run([sdk, "--licenses"], input="y\n" * 100, text=True, check=True)
           subprocess.run([sdk, "emulator", "platform-tools", "system-images;android-37.0;google_apis;x86_64"], check=True)
           PY
-          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/20.0/bin/avdmanager" create avd --force --name s-caller-api37 --package "system-images;android-37.0;google_apis;x86_64" --device pixel_7
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/20.0/bin/avdmanager" create avd --force --name s-caller-api37 --path "$ANDROID_AVD_HOME/s-caller-api37.avd" --package "system-images;android-37.0;google_apis;x86_64" --device pixel_7
+          "$ANDROID_HOME/cmdline-tools/20.0/bin/avdmanager" list avd > qa-results/avd-definition.txt
       - name: Boot isolated Android emulator
         run: |
           "$ANDROID_HOME/emulator/emulator" -version > qa-results/emulator-version.txt
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee qa-results/avd-list.txt
+          grep -Fxq s-caller-api37 qa-results/avd-list.txt
           "$ANDROID_HOME/emulator/emulator" -accel-check | tee qa-results/acceleration.txt
           "$ANDROID_HOME/emulator/emulator" -avd s-caller-api37 -port 5554 -accel on -gpu swiftshader -no-window -noaudio -no-snapshot -no-boot-anim -camera-back none -camera-front none -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
           python3 - <<'PY'
