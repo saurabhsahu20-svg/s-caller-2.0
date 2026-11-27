@@ -1,8 +1,8 @@
 # S Caller Premium
 
-A fresh, native Android phone app with an AMOLED black and electric blue interface. The first version focuses on showing incoming calls reliably through Android Telecom, rather than trying to display a generic overlay over other apps.
+A native Android phone app with AMOLED emerald, midnight blue, light and system appearances. Incoming calls use Android Telecom and the platform's call-notification path.
 
-**Version:** 2.1.0 preview · **Android:** 8.0+ (API 26) · **Target SDK:** Android 17 / API 37 · **Package for testing:** `com.scaller.premium.preview`.
+**Version:** 2.2.0 preview · **Android:** 8.0+ (API 26) · **Target SDK:** Android 17 / API 37 · **Package for testing:** `com.scaller.premium.preview`.
 
 This is a new implementation, not a patched copy of the old S Caller APK. It installs alongside the old app. The old app's private data and signing key are not reused.
 
@@ -11,8 +11,8 @@ This is a new implementation, not a patched copy of the old S Caller APK. It ins
 1. Open **Actions → Build S Caller APK**.
 2. Open the latest successful run (green check).
 3. Under **Artifacts**, download **S-Caller-Premium-APK**. You must be signed into GitHub to download workflow artifacts.
-4. Extract the ZIP and install `S-Caller-Premium-2.1.0-preview.apk` on your phone. If Android asks, allow installation from the browser or file manager that you used.
-5. Open **S Caller Premium** and tap **Settings**. Choose S Caller Premium under **Default phone app**, allow **Call notifications** and **Calling permission**, and check **Incoming call alerts** for high-priority alerts/pop on screen. Enable **Full-screen incoming calls** when Android offers that setting. Return to **Settings** and confirm **Call setup complete**. **Contacts** and **Call history** are optional access for saved caller details and recent calls.
+4. Extract the ZIP and install `S-Caller-Premium-2.2.0-preview.apk` on your phone. If Android asks, allow installation from the browser or file manager that you used.
+5. Open **S Caller Premium** and tap the **Settings gear** at the top. Choose S Caller Premium under **Default phone app**, allow **Call notifications** and **Calling permission**, and check **Incoming call alerts** for high-priority alerts/pop on screen. Enable **Full-screen incoming calls** when Android offers that setting. Return to **Settings** and confirm **Call setup complete**. **Contacts** and **Call history** are optional access for saved caller details and recent calls.
 6. Follow [the device test plan](docs/DEVICE_TEST_PLAN.md) before relying on this preview as your everyday phone app.
 
 If a workflow is red, it did not produce a verified APK. Open the failed step instead of downloading an older build and assuming it contains the latest changes. Manual builds can be started using **Actions → Build S Caller APK → Run workflow**.
@@ -21,21 +21,21 @@ If a workflow is red, it did not produce a verified APK. Open the failed step in
 
 The workflow creates a debug-signed APK for personal testing. It does not publish a store release or use the old app's signing key. A fresh GitHub runner may use a different debug certificate; a later preview can require uninstalling the previous **Premium preview** first. This does not require uninstalling the old S Caller app. A production release needs an owner-controlled signing key stored outside the repository and completed device acceptance testing.
 
-The chat-delivered **2.1.0** preview has a different signer from the previous chat-delivered 2.0.x previews. If one of those is installed, uninstall that **S Caller Premium preview** before installing 2.1.0, then restore the default Phone selection and app permissions. See [the build report](docs/BUILD_STATUS.md) for exact APK and certificate fingerprints.
+The chat-delivered **2.2.0** APK uses the retained signer from the chat-delivered **2.1.0** APK and a higher version code, allowing an update over that version. GitHub's independently signed CI artifacts and the older 2.0.x chat previews have different certificates. See [the build report](docs/BUILD_STATUS.md) for the exact artifact and certificate fingerprints; do not uninstall an existing copy unless its signer actually differs.
 
 ### Runtime incoming-call checks
 
 After compilation, the workflow installs that run's exact APK in a clean Android 17 emulator. The call test exercises the real Android Telecom callbacks using virtual modem calls: locked-screen Answer/End Call, then incoming-call visibility and Decline after the app's background process is killed. It saves screenshots, UI hierarchies, system diagnostics and a machine-readable result in the **Android-17-call-smoke-evidence** artifact.
 
-The workflow also runs Compose gesture tests and Android SMS-intent checks before the call tests. The app and instrumentation APK are built together so their signatures match. Gesture checks use callbacks and SMS checks intercept launch intents; they do not place real outgoing calls or send messages. See [the current build report](docs/BUILD_STATUS.md) for actual results. The [2.0.2 baseline report](docs/BUILD_2.0.2.md) remains available separately.
+The workflow also runs Compose gesture, preference/navigation and external-intent checks before the call tests. The app and instrumentation APK are built together so their signatures match. Gesture checks use callbacks and external-app checks intercept launch intents; they do not place real outgoing calls or send messages. See [the current build report](docs/BUILD_STATUS.md) for actual results. The [2.0.2 baseline report](docs/BUILD_2.0.2.md) remains available separately.
 
-**Verified for 2.1.0:** all 10 gesture/SMS tests and all 7 incoming-call checks passed in [run 46028820766](https://github.com/saurabhsahu20-svg/s-caller-2.0/actions/runs/46028820766), alongside 13 JVM tests and the build/lint gates.
+**Verified for 2.2.0:** all 19 Android gesture, navigation, preference and external-intent tests and all 7 incoming-call checks passed in [run 46033250907](https://github.com/saurabhsahu20-svg/s-caller-2.0/actions/runs/46033250907), alongside 33 JVM tests, 6 runtime-parser checks and the build/lint gates. Lint reported 0 errors and 22 warnings. The [2.1.0 build report](docs/BUILD_2.1.0.md) is retained separately.
 
 These tests refuse physical devices and do not place real phone calls. Their result must be read from the workflow run; merely adding the test does not mean it passed. See [the emulator test plan](docs/EMULATOR_TEST_PLAN.md). Motorola device and carrier testing remains a separate acceptance gate.
 
 ## Swipe to call or message
 
-In **Contacts** or **Recents**, slide a person's row to the **right** and release to call. Slide to the **left** and release to open your phone's SMS app with that number selected. The row reveals a green **Call** or blue **Message** action as you move it, then returns to its place.
+In **Contacts**, **Recents** or **Favorites**, slide a person's row to the **right** and release to call. Slide to the **left** and release to open your phone's SMS app with that number selected. The row reveals a green **Call** or blue **Message** action as you move it, then returns to its place. **Settings → Swipe to call or message** switches gestures off without disabling ordinary buttons or accessible actions.
 
 A short or cancelled drag does not activate a swipe action, and normal vertical scrolling remains available. The original tap-to-call behavior stays available; the row also has visible Call and Message buttons and TalkBack actions. Private entries without a number have no call/message action. Message composition does not send anything automatically and does not need SMS permission in S Caller.
 
@@ -44,14 +44,18 @@ A short or cancelled drag does not activate a swipe action, and normal vertical 
 - Default Phone role request and a real `InCallService` bound by Android Telecom.
 - Incoming and ongoing call notifications, with answer/decline/hang-up actions tied to the specific call.
 - Full-screen incoming-call activity when Android allows it; heads-up call notification when Android chooses that presentation.
-- Incoming, outgoing and ongoing call screens; mute, speaker, hold/resume and DTMF keypad where supported by the call.
+- Incoming, outgoing and ongoing call screens; mute, available audio-output selection, hold/resume and DTMF keypad where supported by the call.
 - Multiple calls tracked separately so that a stale notification cannot act on a different call.
-- Device contacts and recent call history, with permission-aware loading (up to 2,000 contact-number rows and the latest 200 calls in this preview).
+- Device contacts, actual loaded number counts and the latest 200 calls, with permission-aware search across saved contacts and recent history.
+- Persistent Favorites, photo editing through the phone's Contacts editor, and WhatsApp/Telegram chat shortcuts with explicit international-number validation.
 - Swipe right to call and left to compose an SMS from Contacts and Recents, with visible buttons and accessibility alternatives.
 - Outgoing calls through `TelecomManager.placeCall`; account selection when multiple calling accounts are available.
 - A setup screen that reports actual default-phone, notification and full-screen status.
+- AMOLED emerald appearance, a left/right one-handed keypad, and a shortcut to the phone's SIM/network preferences.
+- Optional flip-to-silence, off by default. Saved-name announcement is also opt-in and device-dependent: Android can block speech during SIM ringing, so audible announcement is not a verified feature of this preview.
+- Device audio-effect capability information that distinguishes app-owned microphone sessions from carrier-controlled cellular call processing.
 
-Contacts and call details stay on the device. The app has no internet permission, ad SDK, analytics, cloud database, call recording or online reverse-number lookup. Unknown callers show their actual available number; names and pictures come from local contacts or Telecom, not an external caller database.
+The app has no internet permission, ad SDK, analytics, cloud database, call recording or online reverse-number lookup. Tapping a WhatsApp/Telegram shortcut explicitly passes that number to the chosen service through an official chat link; it never sends a message automatically. Unknown callers show their actual available number; names and pictures come from local contacts or Telecom. Saved-name announcements only use a trusted local contact match. See [feature behavior and platform limits](docs/FEATURES_2.2.md).
 
 ## Incoming-call design
 

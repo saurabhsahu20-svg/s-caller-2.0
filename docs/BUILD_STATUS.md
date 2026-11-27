@@ -1,77 +1,100 @@
-# Verified S Caller Premium 2.1.0 preview — 27 November 2026
+# Verified S Caller Premium 2.2.0 preview — 27 November 2026
 
-## Added in this version
+## Current build and scope
 
-Contacts and Recents now support physical right swipe to Call and left swipe to Message. A deliberate drag must pass the action threshold and be released; partial, cancelled or pulled-back gestures return the row without activating the swipe action. The row remains in the list. Call reuses the existing permission/default-role/SIM-selection flow. Message opens the selected single recipient in an external SMS composer and never sends a message automatically.
+**Build verification, 19 Android feature checks and all 7 incoming-call checks passed in [GitHub Actions run 46033250907](https://github.com/saurabhsahu20-svg/s-caller-2.0/actions/runs/46033250907).** The tested source is [`804637456282f35a2829c768ee7e870b484dd75b`](https://github.com/saurabhsahu20-svg/s-caller-2.0/commit/804637456282f35a2829c768ee7e870b484dd75b); the main feature implementation is [`65da81945a0e6056052bcb2427e6d695493c1b16`](https://github.com/saurabhsahu20-svg/s-caller-2.0/commit/65da81945a0e6056052bcb2427e6d695493c1b16).
 
-The UI reveals green Call and blue Message actions, includes a short discovery hint, and offers visible buttons and TalkBack actions. Private entries without a number are disabled. Settings displays the actual build version.
+Version 2.2 adds emerald AMOLED appearance, contact-photo editor handoff, local Favorites, contact/number counts, combined contact/recent-call search, WhatsApp and Telegram shortcuts, persistent swipe controls, one-handed keypad choices, optional flip-to-silence and saved-name announcement policies, an actual in-call audio-output chooser, device audio-capability information, and SIM/network settings access. See [FEATURES_2.2.md](FEATURES_2.2.md) for exact behavior, prerequisites and platform references. No private names, numbers or photos from the reference screenshots are bundled in the app or tests.
 
-## Verified results
+## Verification results
 
-Feature source: [`aaf06af0b97f5af37855a8d784ff16ddddf103ee`](https://github.com/saurabhsahu20-svg/s-caller-2.0/commit/aaf06af0b97f5af37855a8d784ff16ddddf103ee). The final test dependency is pinned at [`440e30246ccded24293ee795a67986f85625441c`](https://github.com/saurabhsahu20-svg/s-caller-2.0/commit/440e30246ccded24293ee795a67986f85625441c); this changes only the instrumentation dependency, not the application source. **Both jobs passed in [run 46028820766](https://github.com/saurabhsahu20-svg/s-caller-2.0/actions/runs/46028820766): build verification and Android 17 swipe/incoming-call testing.**
-
-| Gate | Current result |
+| Gate | Observed result |
 | --- | --- |
-| APK compilation | Passed locally and in GitHub Actions |
-| JVM unit tests | 13 passed; 0 failures, errors or skipped tests |
-| Android lint | Passed; 0 errors, 16 nonblocking warnings in CI and 11 locally |
-| Instrumentation APK compilation | Passed; app and test APK target packages checked |
-| Local APK signature | Passed; APK Signature Scheme v2 |
-| Android gesture/SMS instrumentation | All 10 passed on Android 17; 10 successful per-test status records and complete runner result |
-| Existing incoming-call runtime suite | All 7 passed on the 2.1.0 APK |
-| Runtime evidence parser tests | All 6 passed |
-| Motorola Edge 60 Pro / real SIM / audio | Not run |
+| Application and instrumentation APK compilation | Passed |
+| JVM unit tests | 33 passed |
+| Android lint | Passed; 0 errors, 22 nonblocking warnings |
+| Android UI, preferences and intent instrumentation | 19 passed; 19 successful per-test status records and shell exit code 0 |
+| Incoming-call runtime suite | All 7 passed on Android 17 / API 37 |
+| Runtime-evidence parser tests | All 6 passed |
+| Final delivered APK signature | Verified with APK Signature Schemes v2 and v3 |
+| Delivered APK manifest | Package `com.scaller.premium.preview`; version `2.2.0-preview`; code `20200`; minimum API 26; target API 37 |
+| Crash buffer after runtime checks | Empty: 0 bytes |
+| Runtime cleanup | No errors reported |
+| Actual app-screen visual review | No blocking clipping, unreadable controls or incorrect hand placement found in the captured emulator views |
+| Motorola Edge 60 Pro, real carrier/SIM, audio, sensors and external apps | Acceptance not run |
 
-The five additional JVM tests validate SMS recipient normalization and reject hidden callers, multiple-recipient/query input, service codes and oversized values. Android instrumentation exercises real Compose touch events and Android Intent/Uri behavior, using callbacks/intercepted intents so the tests do not make outgoing calls or send messages. The separate incoming-call suite uses the emulator's virtual modem.
+JVM coverage includes call selection, query cancellation, SMS/international-recipient validation, flip-to-silence policy and saved-name announcement policy. These policy checks do not simulate hardware sensors, a speech engine, real carrier audio or audible caller-name speech.
 
-The first instrumentation attempt, [46027763941](https://github.com/saurabhsahu20-svg/s-caller-2.0/actions/runs/46027763941), passed both SMS-intent checks but the eight Compose cases stopped during Espresso initialization. Compose's transitive Espresso 3.5.0 attempted reflective `InputManager.getInstance()` access, which failed on Android 17 before the gesture assertions ran. Pinning the test-only `espresso-core:3.7.0` uses the [official compatibility fix](https://developer.android.com/jetpack/androidx/releases/test#espresso-3.7.0). No hidden-API bypass flags or weaker assertions were added.
+The first 2.2 workflow, [run 46032719832](https://github.com/saurabhsahu20-svg/s-caller-2.0/actions/runs/46032719832), stopped at a narrow lint false positive for `TelecomManager.silenceRinger`. The final implementation places the operation in a small helper that rechecks `defaultDialerPackage` immediately before the call and scopes its annotation to the legitimate default-phone-role alternative. No privileged permission was added. The final run passed lint with the results above.
 
-The earlier successfully tested version remains documented in [BUILD_2.0.2.md](BUILD_2.0.2.md).
+### Android feature checks
 
-### Gesture and SMS coverage
+The 19 checks use real Compose input and Android Intent/Uri objects. Actions are counted or intercepted so these checks do not place outgoing calls, send messages or modify real contacts.
 
-| Behavior | Verified outcome |
+| Coverage | Verified behavior |
 | --- | --- |
-| Right swipe | Calls once on release past the threshold; holding past it does not call |
-| Left swipe and reuse | Messages once, returns to its place, and supports subsequent left/right gestures |
-| Short swipe or pulling back | No action; row returns to its original bounds |
-| Cancel after threshold | No action; row remains reusable |
-| Vertical scrolling | Parent actually scrolls without either horizontal action |
-| RTL layout | Physical right still calls; physical left still messages |
-| Accessibility and ordinary tap | Named Call/Message actions work; tap calls once |
-| Disabled/private row | No action from swipes, taps or custom accessibility actions |
-| Android SMS intent | ACTION_SENDTO with the exact normalized single smsto recipient and no body/send extras |
-| Composer entry point | Exactly one correctly addressed launch intent, intercepted without opening or sending a message |
+| Swipe release and reuse | Right calls once after release beyond the threshold; left messages once; rows rebound and remain reusable |
+| Partial, reversed or cancelled swipes | No action, including cancellation after crossing the threshold |
+| Vertical scrolling and RTL | The parent actually scrolls without call/message activation; physical right/left directions remain correct in RTL |
+| Swipe preference off | Drags do not act; ordinary taps, accessibility actions and child buttons remain usable |
+| Fully disabled row | No gesture, tap or custom accessibility action |
+| Contact-card child controls | Photo, Favorite, WhatsApp, Telegram, Message and Call each invoke only their own callback, without bubbling into a row call |
+| Favorites | Persist across a new preferences owner; changing one favorite preserves the others |
+| Navigation and preferences | Favorites and the Settings gear work; the one-handed choice survives activity recreation |
+| One-handed geometry | Left/right alignment is physical in LTR and RTL; narrow available widths are respected |
+| SMS composer | One normalized recipient, correct `ACTION_SENDTO`/`smsto` intent, and no message body or send command |
+| Social shortcuts | Correct service and recipient; local numbers require an explicit country code rather than a guessed recipient; no message content |
+| Contact editor | Targets the selected contact lookup/ID using an edit intent, without writing contact data itself |
 
-The instrumentation result is retained in [runtime/2.1.0-swipe-summary.json](runtime/2.1.0-swipe-summary.json). These checks do not prove behavior inside a particular external SMS app or actual SMS delivery; those remain phone acceptance items.
+The unmodified runner summary is retained as [runtime/2.2.0-feature-summary.json](runtime/2.2.0-feature-summary.json). Its source artifact filename is `swipe-instrumentation-summary.json`; the suite now covers more than swipes. The recorded interval was 16:29:21–16:31:05 UTC on 27 November 2026.
 
 ### Incoming-call regression
 
-The same run verified the real launcher and default-phone preconditions; screen-off locked incoming UI; Answer changing the same Telecom call to ACTIVE; app survival with ongoing notification 1003; End removing the call while keeping the secure keyguard; incoming visibility after an absent background process was recreated; and Decline removing the second call while keeping the lock.
+The separate suite used Android Telecom with the emulator's virtual modem. It verified:
 
-App PID `4451` survived Answer. After the process was confirmed absent, the second incoming call recreated it as PID `5713`. Telecom call `TC@1` progressed through RINGING, ANSWERED, ACTIVE, DISCONNECTING, DISCONNECTED and REMOVED; `TC@2` progressed from RINGING to REMOVED after Decline. The final application crash buffer was empty and cleanup reported no errors.
+1. App launch and default-dialer setup.
+2. A secure, screen-off incoming call waking the screen and showing the correct Answer/Decline controls.
+3. Answer connecting the same virtual Telecom call.
+4. The application staying alive and actually posting ongoing notification `1003` after Answer.
+5. End call removing the call while the secure keyguard remained locked.
+6. Incoming-call visibility after the background process was confirmed absent and then recreated.
+7. Decline removing the second call while preserving the secure lock.
 
-The system image was Android 17 / API 37, fingerprint `google/sdk_gphone64_x86_64/emu64xa:17/CE2A.260420.051.A3/16571990:userdebug/dev-keys`. The call outcome is retained in [runtime/2.1.0-emulator-summary.json](runtime/2.1.0-emulator-summary.json). Timing fields include diagnostic/polling overhead and are not latency benchmarks.
+The first call retained app PID `4865` after Answer. For the cold-process check, `am kill` left no app PID before the incoming call; the call recreated the process as PID `5803`. This was not a force-stop test. The observed live call-state sequence for `TC@1` was RINGING → ACTIVE → DISCONNECTING → REMOVED; `TC@2` was RINGING → REMOVED after Decline. The crash buffer was empty and cleanup reported no errors.
 
-Full logs, screenshots and hierarchies are in workflow artifact **Android-17-call-smoke-evidence**, ID `15212664876`, ZIP SHA-256 `8fd14f2072a2b4135991a80cc7672071c049cfe5f04454661b765a042249dedf`. That artifact has 14-day retention; the two summaries remain in this repository.
+The system image was Android 17 / API 37, model `sdk_gphone64_x86_64`, fingerprint `google/sdk_gphone64_x86_64/emu64xa:17/CE2A.260420.051.A3/16571990:userdebug/dev-keys`. The unmodified call summary is retained as [runtime/2.2.0-emulator-summary.json](runtime/2.2.0-emulator-summary.json). The recorded interval was 16:31:05–16:32:01 UTC. Timing fields include diagnostic and polling overhead; they are not phone latency benchmarks.
 
-## Chat-delivered APK identity and installation
+### Visual review and evidence retention
 
-- Filename: `S-Caller-Premium-2.1.0-preview.apk`
-- Package: `com.scaller.premium.preview`
-- Version: `2.1.0-preview`, version code `20100`
-- Size: 10,896,885 bytes
-- SHA-256: `ffbc5eca3ad90b9bc27ab572154174b76d38e22e142affca533c950881a61c5f`
-- Signing-certificate SHA-256: `bb734212d7dc70253bc443a460969797cd987938287fbb14ada19d5f2471a92f`
+The actual Settings, Favorites permission state, left-handed keypad and right-handed keypad captures were reviewed. Labels and controls were readable, keys were positioned on the intended physical side, and the empty-number Call button was correctly disabled. Incoming and ongoing call-screen controls were also reviewed; the ongoing view showed the actual Speaker route. These observations cover the captured emulator configuration, not every font size, orientation or physical device.
 
-**A fresh installation is required over the previous chat-delivered 2.0.x previews.** Their signer was `694692db97b77dec29a1776a243640837dd185187a5cfc0db63699b9af99e884`, and the original private signing key is no longer available in this workspace. This 2.1.0 APK has a different verified signer, so Android cannot accept it as an in-place update. Uninstall the previous **S Caller Premium preview**, install this APK, then choose the default Phone role and grant access again. The original S Caller app is a separate package.
+The isolated `feature-contact-card.png` fixture has a black contact title on a dark card. Its test wrapper uses a plain Box without a Surface/Scaffold to supply the foreground content color; the title inherits the default. Production cards are inside MainActivity's Scaffold. A production contrast defect has not been established by this fixture, but this image should not be distributed as a polished preview. The remaining card labels and controls were readable, and the child-action routing test passed.
 
-The current preview signing material is preserved separately from the public repository for subsequent builds. Do not commit private signing keys. CI uses its own runner-local debug certificate; the CI-tested app has the same source but different signed bytes from the chat-delivered APK. This remains a debug-signed personal testing preview, not a store release.
+Full logs, screenshots, UI hierarchies and runner output are in the workflow artifact **Android-17-call-smoke-evidence**, ID `15216290917`. Its ZIP SHA-256 is `25594bd37bf227ca4a7f9d59561d161fe43452e81dbcd8af6bef7a22a92f284a`. The artifact has **14-day retention**; both unmodified JSON summaries remain in this repository.
 
-## Phone acceptance
+## Chat-delivered APK identity
 
-Follow the swipe cases W1–W8 in [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md), along with the locked/background incoming-call cases. A passing emulator suite does not establish Motorola firmware, carrier/SIM or audio behavior. This is a personal testing preview.
+| Field | Value |
+| --- | --- |
+| Filename | `S-Caller-Premium-2.2.0-preview.apk` |
+| Package | `com.scaller.premium.preview` |
+| Version / code | `2.2.0-preview` / `20200` |
+| Minimum / target API | 26 / 37 |
+| Size | 11,009,375 bytes |
+| SHA-256 | `d404f03735b25ddac390f16575e07238e3f072eb28a2adb5e8ab262dd13a2aef` |
+| Signing-certificate SHA-256 | `bb734212d7dc70253bc443a460969797cd987938287fbb14ada19d5f2471a92f` |
+| Verified signature schemes | v2 and v3 |
 
-## Android contracts
+The delivered APK is the successful CI APK re-signed with the retained preview key. All **66 non-META-INF ZIP entries are byte-identical** to the tested CI APK: application code and resources were preserved. The CI APK's SHA-256 is `30aeb1fa0157eb522f50b514abe25c8e44091f787d79f1ae7eb58eceaea3ed19`; its signed bytes differ because CI used its runner-local signing identity.
 
-The composer uses Android's [ACTION_SENDTO/smsto text-message contract](https://developer.android.com/guide/components/intents-common#Messaging). It launches directly and handles an unavailable activity, following Android's [package-visibility guidance for launching another app](https://developer.android.com/training/package-visibility/use-cases#launch-another-app). Instrumentation uses the documented [ADB AndroidJUnitRunner invocation](https://developer.android.com/studio/test/command-line#RunTestsDevice).
+The delivered certificate matches the prior **chat-delivered 2.1.0 preview**, and version code `20200` is higher than `20100`. This makes 2.2.0 eligible for an **in-place update over that particular preview**, without uninstalling it. Package/signature/version compatibility was verified; an actual physical-phone upgrade was not separately tested. Earlier chat 2.0.x builds and independently signed workflow artifacts can have different certificates and may require a fresh installation of the Premium preview. The original S Caller app is a separate package.
+
+This remains a personal testing preview. The signing key is retained outside the public repository.
+
+## Conditional speech and phone acceptance
+
+**Caller-name speech is conditional and is not verified as audible during real SIM ringing.** It requires an eligible saved contact, the requested permissions, a suitable installed offline voice and granted audio focus. Android Telecom can deny speech audio focus while a SIM call rings. The app then skips the announcement; it does not override the denial or take over ringtone ownership. Passing policy tests proves selection and cancellation rules, not audible speech. Details are in [FEATURES_2.2.md](FEATURES_2.2.md).
+
+Use [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md) for Motorola Edge 60 Pro acceptance, including locked/background incoming calls, actual upgrade behavior, dual-SIM/carrier calling, real audio outputs, sensors, external contact/SMS/social apps and conditional speech. Those device checks remain unrun. Emulator results do not establish that the original Motorola issue is fixed on the user's phone or that the app is bug-free.
+
+Previous verified builds are preserved in [BUILD_2.1.0.md](BUILD_2.1.0.md) and [BUILD_2.0.2.md](BUILD_2.0.2.md).

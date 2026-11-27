@@ -60,7 +60,7 @@ Run I1-I6 with a saved contact and an unsaved number. Record observed time from 
 | C1 | Place a call from keypad, contact, and recent entry. | Correct number reaches Android Telecom; active UI displays current state. |
 | C2 | Open a `tel:` link in another app. | Keypad is prefilled; it does not place a call without user action. |
 | C3 | Toggle mute. | Remote tester confirms microphone state; UI reflects real mute state. |
-| C4 | Toggle speaker twice. | Audio changes to speaker and back to an available non-speaker route; no UI/audio mismatch. |
+| C4 | Open Audio, choose speaker, then an offered non-speaker output. | Sound changes to the selected output and the indicator follows Android's callback. Only available outputs are offered. |
 | C5 | Connect/disconnect wired or Bluetooth audio during a call. | Call continues, actual route is reflected, unavailable routes do not cause a crash. |
 | C6 | Use keypad during an IVR test call. | Digits reach the IVR; release/cancel does not leave a tone playing. |
 | C7 | Hold/resume when carrier supports it. | State follows Telecom confirmation. Unsupported hold is not offered as working. |
@@ -82,6 +82,26 @@ Run I1-I6 with a saved contact and an unsaved number. Record observed time from 
 | W6 | Use the visible Call/Message buttons and TalkBack actions. | Each action targets the correct row; swiping is optional. |
 | W7 | View a private/withheld recent caller with no number. | No call/message action is available for that row. |
 | W8 | Test a country prefix, a formatted saved number, and a device without an enabled SMS app. | Valid recipient is preserved; unavailable messaging produces a useful message without a crash. |
+| W9 | Turn Swipe on name to call off, swipe both directions, then use ordinary buttons and TalkBack actions. | Neither swipe activates an action. Buttons, row taps and accessibility actions continue to work. |
+
+## Screenshot feature additions in 2.2
+
+| ID | Action | Expected result |
+| --- | --- | --- |
+| F1 | Star a contact with two numbers, reopen the app, then unstar it. | Both numbers appear in local Favorites and persist across reopening; removing the star removes them. Other contacts are unaffected. |
+| F2 | Use the photo icon, change a writable contact's photo in Contacts, save and return. | The updated provider photo appears. Cancel and read-only-account cases remain usable. |
+| F3 | Search part of a saved name and a formatted number. | Authorized contacts and recent calls appear in their result groups; no source with denied permission leaks stale data. Counts describe actual rows. |
+| F4 | Use WhatsApp and Telegram with a willing test contact and full +country-code number. | The intended recipient opens where their account/privacy permits. Nothing is sent automatically. Test uninstalled clients and unavailable browser too. |
+| F5 | Use a local number without +country code, then malformed/query-like input. | The app requests international form and does not guess a country. Invalid input launches no recipient. |
+| F6 | Choose Left, Right and Off for one-handed keypad; reopen and rotate. | The setting persists, main and in-call keys remain reachable, Left/Right keep their physical meaning in RTL, and each tap enters one digit. |
+| F7 | Choose each appearance and open the incoming/ongoing call screen. | Theme is consistent, labels and controls stay readable; older saved appearance is preserved on update. |
+| F8 | Open SIM & network preferences and Permissions. | Actual system screens open; returning refreshes the real state. SIM defaults or permission grants never change merely from opening the screen. |
+| F9 | Enable flip-to-silence and hold an incoming phone face down briefly. | Ringtone becomes silent while the same call remains incoming; Answer and Decline still work. Short movements do not accidentally silence. Test a phone already face down at ring onset separately. |
+| F10 | Disable flip-to-silence, repeat, then answer/end while moving the phone. | Disabled behavior does not silence. No sensor action occurs after the ringing call ends or targets a later call. |
+| F11 | Enable saved-name announcement; call from a saved then an unsaved contact. | When Android grants speech audio focus and a suitable offline voice is installed, only the saved name is announced once. Record whether SIM ringing blocks speech on this phone; policy tests alone do not verify audible announcement. Unsaved/private/network-only caller labels are never announced. |
+| F12 | During pending/speaking announcement, answer, decline, caller-hang-up or flip-silence. | Announcement stops and never resumes for the ended/silenced call. A later caller has separate state. |
+| F13 | Test announcements in silent, vibrate and DND modes, during call waiting, with no suitable offline voice or denied speech audio focus, and after Contacts permission revocation. | Suppressed/unsupported conditions do not produce caller speech or a crash; ordinary incoming controls remain usable. |
+| F14 | Read the audio capability card on this exact device. | Availability reflects reported support, explains the cellular/VoIP distinction, and no microphone permission or recording starts. |
 
 ## Presentation, privacy, and robustness
 
