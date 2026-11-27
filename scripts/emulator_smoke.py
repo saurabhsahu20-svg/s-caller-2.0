@@ -24,7 +24,7 @@ import xml.etree.ElementTree as ET
 PACKAGE = "com.scaller.premium.preview"
 MAIN = PACKAGE + "/com.scaller.premium.MainActivity"
 CALL = PACKAGE + "/com.scaller.premium.CallActivity"
-NUMBERS = ("15551230001", "15551230002")
+NUMBERS = ("15551230001", "15551230002", "15551230003", "15551230004")
 TEST_PIN = "246810"
 REMOTE_XML = "/sdcard/scaller-smoke-window.xml"
 TELEPHONY_SERVICE = "com.android.phone/com.android.services.telephony.TelephonyConnectionService"
@@ -108,6 +108,9 @@ def parse_live_calls(text: str) -> dict[str, dict[str, str]]:
             "connection_service": re.search(r", tpac=(ComponentInfo\{[^}]+\}|null),", entry),
             "handle": re.search(r", handle=([^,]+),", entry),
             "voip": re.search(r"\], voip=(true|false)$", entry),
+            "children": re.search(r", childs\((\d+)\),", entry),
+            "has_parent": re.search(r", has_parent\((true|false)\),", entry),
+            "capabilities": re.search(r", cap=\[([^\]]*)\],", entry),
         }
         if depth != indent + 2 or not all(fields.values()):
             raise CheckFailure("Telecom mCalls contains an unrecognized call record", "automation")
@@ -230,6 +233,11 @@ class Harness:
         self.record["tests"].append({"name": name, "status": "passed", "at": utc_now()})
         print(f"PASS: {name}", flush=True)
 
+    def not_exercised(self, name: str, reason: str, evidence):
+        self.record["tests"].append({"name": name, "status": "not_exercised", "reason": reason,
+                                     "evidence": evidence, "at": utc_now()})
+        print(f"NOT EXERCISED: {name}: {reason}", flush=True)
+
     def live_calls(self) -> dict[str, dict[str, str]]:
         data = self.shell("dumpsys", "telecom")
         self.output.joinpath("last-telecom.txt").write_text(data, encoding="utf-8")
@@ -261,6 +269,51 @@ class Harness:
             state = call["state"]
         self.record_call_state(number, state)
         return state
+
+    def multi_calls(self, numbers: tuple[str, ...], allow_conference: bool = False):
+        calls = self.live_calls()
+        known = {self.call_ids[number] for number in numbers}
+        for number in numbers:
+            call = calls.get(self.call_ids[number])
+            if call is not None:
+                self.validate_call_identity(call, number)
+            self.record_call_state(number, call["state"] if call else "REMOVED")
+        for call_id in set(calls) - known:
+            call = calls[call_id]
+            if not (allow_conference and int(call["children"]) > 0 and call["has_parent"] == "false"
+                    and call["voip"] == "false"
+                    and call["connection_service"] in (TELEPHONY_SERVICE, "null")):
+                raise CheckFailure(f"Unexpected call in the multi-call scenario: {call}")
+        return calls
+
+    def expect_pair(self, first: str, second: str, first_state: str, second_state: str):
+        def correct_states():
+            calls = self.multi_calls((first, second))
+            states = [calls.get(self.call_ids[number], {}).get("state", "REMOVED") for number in (first, second)]
+            return calls if states == [first_state, second_state] else None
+        return self.expect(f"same two Telecom IDs in {first_state}/{second_state}", correct_states)
+
+    def optional_control(self, label: str):
+        """Inspect fresh visible controls across the app's actual scroll container.
+
+        Only a genuinely absent/disabled control returns None. Automation errors,
+        process crashes, and losing the call activity must still fail the test.
+        """
+        for attempt in range(4):
+            if not self.is_resumed(CALL):
+                raise CheckFailure(f"Call screen disappeared while inspecting {label}")
+            tree, xml = self.expect("fresh multi-call hierarchy", self.dump_ui, category="automation")
+            self.output.joinpath("multi-call-control-check.xml").write_text(xml)
+            if control(tree, label) is not None:
+                return tree, xml
+            scrolls = [bounds(node) for node in tree.iter("node") if node.get("package") == PACKAGE
+                       and node.get("scrollable") == "true" and bounds(node)]
+            if not scrolls or attempt == 3:
+                return None
+            left, top, right, bottom = max(scrolls, key=lambda rect: (rect[2]-rect[0])*(rect[3]-rect[1]))
+            x = (left + right) // 2
+            self.shell("input", "swipe", str(x), str(top + (bottom-top)*4//5), str(x), str(top + (bottom-top)//3), "300")
+            time.sleep(0.5)
 
     def assert_ongoing_notification(self, expected_pid: str):
         # NotificationShellCmd.list reads the active mNotificationsByKey map.
@@ -553,10 +606,119 @@ class Harness:
         self.wait_secure_locked("after_decline_keyguard")
         self.checkpoint("08-declined-call")
         self.passed("decline_button_rejects_virtual_call_and_preserves_keyguard")
+        self.run_multi_call_case()
         crash_log = self.shell("logcat", "-b", "crash", "-d", check=False)
         self.output.joinpath("crash-buffer.txt").write_text(crash_log)
         if re.search(r"Process:\s*" + re.escape(PACKAGE) + r"(?:,|\s|$)", crash_log):
             raise CheckFailure("The app emitted an Android crash during the emulator scenarios")
+
+    def run_multi_call_case(self):
+        self.stage = "multi-call"
+        first, second = NUMBERS[2:]
+        self.sleep_locked("09-before-multi-call")
+        self.incoming(first, "10-multi-first-incoming")
+        self.tap("Answer")
+        self.expect("first multi-call session ACTIVE", lambda: self.call_state(first) == "ACTIVE")
+        self.checkpoint("11-multi-first-active")
+        self.emu("gsm", "call", second)
+
+        def new_waiting_call():
+            calls = self.live_calls()
+            original = calls.get(self.call_ids[first])
+            if original is None:
+                raise CheckFailure("Original active call disappeared on second incoming event")
+            self.validate_call_identity(original, first)
+            if len(calls) == 1:
+                return None
+            if len(calls) != 2 or original["state"] != "ACTIVE":
+                raise CheckFailure("Second incoming event did not preserve the original active call")
+            added = next(call for call_id, call in calls.items() if call_id != self.call_ids[first])
+            self.validate_call_identity(added, second)
+            if added["id"] in self.call_ids.values():
+                raise CheckFailure("Second multi-call event did not receive a fresh Telecom ID")
+            return added if added["state"] == "RINGING" else None
+
+        waiting = self.expect("second synthetic incoming call alongside the first ACTIVE call", new_waiting_call, category="environment")
+        self.call_ids[second] = waiting["id"]
+        self.record_call_state(second, "RINGING")
+        tree, xml = self.wait_controls("Decline")
+        numbers = [re.sub(r"\D", "", node.get("text", "")) for node in tree.iter("node") if node.get("package") == PACKAGE]
+        if second not in numbers:
+            raise CheckFailure("Waiting-call UI did not display the exact second synthetic number")
+        pair = self.expect_pair(first, second, "ACTIVE", "RINGING")
+        self.checkpoint("12-multi-waiting", xml)
+        self.passed("second_incoming_visible_while_first_call_stays_active")
+
+        if "hld" not in pair[self.call_ids[first]]["capabilities"].split():
+            reason = "The emulator's active call did not advertise the current HOLD capability; no unsafe answer was attempted."
+            self.not_exercised("answer_waiting_preserves_first_call", reason, pair)
+            self.not_exercised("swap_two_live_calls", "Hold-and-answer prerequisite was unavailable.", pair)
+            self.not_exercised("merge_two_calls_into_conference", "Hold-and-answer prerequisite was unavailable.", pair)
+            self.tap("Decline")
+            self.expect_pair(first, second, "ACTIVE", "REMOVED")
+            self.tap("End call")
+            self.expect("original call removed after unsupported waiting cleanup", lambda: self.call_state(first) == "REMOVED")
+        else:
+            self.tap("Hold & answer")
+            pair = self.expect_pair(first, second, "ON_HOLD", "ACTIVE")
+            self.checkpoint("13-multi-answered")
+            self.passed("answer_waiting_preserves_first_call")
+            # The active call may expose SUPPORT_HOLD rather than current HOLD
+            # for an atomic same-account swap. Inspect the actual enabled app
+            # action, then require both independent Telecom state transitions.
+            if self.optional_control("Swap calls") is not None:
+                self.tap("Swap calls")
+                pair = self.expect_pair(first, second, "ACTIVE", "ON_HOLD")
+                self.checkpoint("14-multi-swapped")
+                self.passed("swap_two_live_calls")
+            else:
+                pair = self.multi_calls((first, second))
+                if all("hld" in call["capabilities"].split() for call in pair.values()):
+                    raise CheckFailure("Both calls advertised HOLD but the app exposed no enabled Swap calls control")
+                self.not_exercised("swap_two_live_calls", "No enabled Swap calls control was exposed for the current call capabilities.", pair)
+
+            merge = self.optional_control("Merge calls")
+            merged = False
+            if merge is None:
+                pair = self.multi_calls((first, second))
+                if any("mrg_cnf" in call["capabilities"] for call in pair.values()):
+                    raise CheckFailure("Telecom advertised merge capability but the app exposed no enabled Merge calls control")
+                self.not_exercised("merge_two_calls_into_conference",
+                    "No enabled Merge calls control was exposed. The system dump omits the pair conferenceableCalls relation, so merge remains unverified, not proven unsupported.", pair)
+            else:
+                self.checkpoint("15-before-merge", merge[1])
+                self.tap("Merge calls")
+                def conference_formed():
+                    calls = self.multi_calls((first, second), allow_conference=True)
+                    child_ids = {self.call_ids[first], self.call_ids[second]}
+                    parents = [call for call_id, call in calls.items() if call_id not in child_ids]
+                    if len(calls) != 3 or len(parents) != 1:
+                        return None
+                    parent = parents[0]
+                    valid = (parent["state"] == "ACTIVE" and parent["children"] == "2"
+                             and all(calls[child]["has_parent"] == "true" and calls[child]["state"] == "ACTIVE" for child in child_ids))
+                    return calls if valid else None
+                conference = self.expect("new ACTIVE conference parent with both original live call IDs as children", conference_formed)
+                self.observe("multi_call_conference", conference)
+                self.checkpoint("16-conference")
+                self.passed("merge_two_calls_into_conference")
+                merged = True
+
+            if merged:
+                self.tap("End conference")
+                self.expect("all conference calls removed by End conference", lambda: not self.multi_calls((first, second), allow_conference=True))
+            else:
+                self.tap("End call")
+                def one_remaining():
+                    calls = self.multi_calls((first, second))
+                    return calls if len(calls) == 1 and next(iter(calls.values()))["state"] in ("ACTIVE", "ON_HOLD") else None
+                self.expect("ending one call preserves the other call", one_remaining)
+                self.tap("End call")
+                self.expect("remaining multi-call session removed", lambda: not self.multi_calls((first, second)))
+        self.expect("call screen closes after multi-call session", lambda: not self.is_resumed(CALL))
+        self.wait_secure_locked("after_multi_call_keyguard")
+        self.checkpoint("17-multi-complete")
+        self.passed("multi_call_session_ends_and_preserves_keyguard")
 
     def finish(self):
         if self.guard_passed:

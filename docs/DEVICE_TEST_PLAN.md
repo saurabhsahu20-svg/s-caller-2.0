@@ -69,6 +69,15 @@ Run I1-I6 with a saved contact and an unsaved number. Record observed time from 
 | C10 | Use each enabled SIM/account for outgoing and incoming calls. | Correct account selection/label; no fixed SIM assumption. |
 | C11 | Reopen call screen from its ongoing notification, rotate, and press Back. | No duplicate call screen, state reset, or accidental hang-up. |
 | C12 | Remove SIM, use airplane mode, or attempt a carrier-rejected ordinary number. | System failure is presented honestly; app remains responsive and clears ended state. |
+| C13 | During an active call, receive another call and press Hold & answer. | The exact first call becomes held before the second is answered; neither caller is automatically disconnected. |
+| C14 | Decline the second caller, including while a hold request is pending. | Only the waiting caller is declined. A genuinely held first call remains visible with Resume; no late callback answers another call. |
+| C15 | Press Swap calls twice with an active and a held call. | The exact pair exchanges active/held states; confirm actual audio with both agreed testers. |
+| C16 | Open Add call, choose a SIM/contact or type a number, and press Call. Repeat by backing out before Call. | Opening the keypad does not hold or dial. Ordinary additional placement follows confirmed Hold; backing out causes no call action. |
+| C17 | Merge a carrier-supported pair, then inspect Manage participants. | Android reports an actual conference and both testers hear the conference audio. Participant rows reflect the carrier's real children. |
+| C18 | Use Separate or individual End where offered. | Only the exact selected participant is affected, with current membership/capability checks. Unsupported operations are absent. |
+| C19 | Use a carrier/account combination without Hold or Merge support. | The unsupported action is disabled or explained. The app never substitutes disconnect for Hold or claims a conference merely because Merge was tapped. |
+| C20 | Have a caller hang up during Hold, Swap, Merge or participant changes. | Pending work times out/cancels cleanly. No stale action affects a later call, and remaining real calls stay controllable. |
+| C21 | Open Call waiting & carrier settings. | A supported system calling/account/network settings page opens. The app does not activate a service or send a code. |
 
 ## Swipe to call and message
 
@@ -102,6 +111,21 @@ Run I1-I6 with a saved contact and an unsaved number. Record observed time from 
 | F12 | During pending/speaking announcement, answer, decline, caller-hang-up or flip-silence. | Announcement stops and never resumes for the ended/silenced call. A later caller has separate state. |
 | F13 | Test announcements in silent, vibrate and DND modes, during call waiting, with no suitable offline voice or denied speech audio focus, and after Contacts permission revocation. | Suppressed/unsupported conditions do not produce caller speech or a crash; ordinary incoming controls remain usable. |
 | F14 | Read the audio capability card on this exact device. | Availability reflects reported support, explains the cellular/VoIP distinction, and no microphone permission or recording starts. |
+
+## History, keypad and icon additions in 2.3
+
+| ID | Action | Expected result |
+| --- | --- | --- |
+| H1 | Use All, Incoming, Outgoing and Missed with a known history containing more than 200 entries. | Actual available counts and entries are shown; other call types remain in All. |
+| H2 | Open Details for a completed call, a missed call and a zero-duration call. | Recorded fields match Android history; a derived end is explicitly approximate, and no end is invented from a missing/zero duration. |
+| H3 | Inspect formatted copies, different country-code variants and separate withheld calls. | Formatting-equivalent numbers group; different country-code variants and unknown callers are not incorrectly combined. |
+| H4 | Enter Select mode and swipe/tap rows and Details. | Selection works without placing calls or opening a composer; leaving selection restores ordinary actions. |
+| H5 | Copy selected numbers, then open and cancel Share. | Only selected distinct visible numbers are exported. Canceling the chooser sends nothing. |
+| H6 | Type a number fragment and Latin T9 letters, then tap a match. | Correct saved matches appear and fill the keypad; selecting a match does not call. |
+| H7 | Use Clear, backspace, long-press 0, SMS and social shortcuts on valid/invalid input. | Input and recipient validation are consistent, no unintended message is sent, and incomplete social recipients remain unavailable. |
+| H8 | Update over the chat-delivered 2.2 preview; inspect ordinary and themed launcher icons. | Package/signature allow the update; the green handset is legible under the phone's mask, and a supported themed launcher uses the monochrome shape. |
+
+Repeat relevant compatibility cases on each target manufacturer's Android build. Android 8 and 17 emulator results alone do not establish every intervening version or every physical phone.
 
 ## Presentation, privacy, and robustness
 

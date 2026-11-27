@@ -33,6 +33,7 @@ class SCallInCallService : InCallService() {
     }
 
     override fun onUnbind(intent: Intent): Boolean {
+        CallController.onServiceUnbound(this)
         incomingFeatures?.pause()
         releaseProximity()
         return super.onUnbind(intent)
@@ -42,6 +43,7 @@ class SCallInCallService : InCallService() {
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
         val id = CallController.add(this, call)
+        CallController.updateCanAddCall(canAddCall())
         // Incoming calls use the notification/FSI path. Outgoing calls are initiated by
         // the user; Telecom's bound InCallService is permitted to show their call UI.
         if (call.state == Call.STATE_DIALING || call.state == Call.STATE_CONNECTING ||
@@ -51,6 +53,12 @@ class SCallInCallService : InCallService() {
     override fun onCallRemoved(call: Call) {
         CallController.remove(call)
         super.onCallRemoved(call)
+        CallController.updateCanAddCall(canAddCall())
+    }
+
+    override fun onCanAddCallChanged(canAddCall: Boolean) {
+        super.onCanAddCallChanged(canAddCall)
+        CallController.updateCanAddCall(canAddCall)
     }
 
     override fun onBringToForeground(showDialpad: Boolean) {

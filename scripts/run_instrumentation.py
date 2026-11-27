@@ -19,6 +19,7 @@ SERIAL = "emulator-5554"
 PACKAGE = "com.scaller.premium.preview"
 RUNNER = "com.scaller.premium.preview.test/androidx.test.runner.AndroidJUnitRunner"
 PREVIEWS = (
+    "feature-app-icon.png",
     "feature-contact-card.png", "feature-main-favorites.png", "feature-settings.png",
     "feature-keypad-left.png", "feature-keypad-right.png",
 )
@@ -45,7 +46,7 @@ def main() -> int:
         "runner": RUNNER,
         "serial": SERIAL,
         "android_sdk": shell("getprop", "ro.build.version.sdk"),
-        "scope": "Gestures, navigation, local preferences and intercepted composer/editor intents; no real calls or messages are sent",
+        "scope": "Gestures, navigation, preferences, installed icon, history selection, multi-call control callbacks and intercepted composer/editor intents; no real calls or messages are sent",
     }
     output = ""
     previews_cleared = False

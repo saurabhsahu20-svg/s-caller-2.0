@@ -9,6 +9,8 @@ import android.provider.ContactsContract
 import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 data class ContactEntry(
@@ -27,11 +29,12 @@ data class RecentCall(
     val type: Int,
     val timestamp: Long,
     val durationSeconds: Long,
+    val numberPresentation: Int = TelecomManager.PRESENTATION_ALLOWED,
 )
 
 internal data class CallerIdentity(val name: String, val photoUri: String?)
 
-/** Queries stay on IO. Phonebook and call log never leave the device. */
+/** Read-only contacts and call-log queries stay on IO. */
 object ContactStore {
     suspend fun contacts(context: Context): List<ContactEntry> = withContext(Dispatchers.IO) {
         if (!context.hasPermission(Manifest.permission.READ_CONTACTS)) return@withContext emptyList()
@@ -52,6 +55,7 @@ object ContactStore {
                 "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} COLLATE LOCALIZED ASC",
             )?.use { cursor ->
                 while (cursor.moveToNext()) {
+                    coroutineContext.ensureActive()
                     val id = cursor.getLong(0)
                     val number = cursor.getString(2).orEmpty()
                     if (number.isNotBlank() && seen.add(id to number.filterNot(Char::isWhitespace))) {
@@ -61,6 +65,8 @@ object ContactStore {
                 }
             }
             rows
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: RuntimeException) {
             // A revoked permission or unavailable contacts provider must not break calling.
             emptyList()
@@ -74,22 +80,27 @@ object ContactStore {
             CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION,
             CallLog.Calls.NUMBER_PRESENTATION,
         )
-        try {
-            val rows = mutableListOf<RecentCall>()
-            val uri = CallLog.Calls.CONTENT_URI.buildUpon().appendQueryParameter("limit", "200").build()
-            context.contentResolver.query(uri, projection, null, null, "${CallLog.Calls.DATE} DESC")?.use { cursor ->
-                while (cursor.moveToNext() && rows.size < 200) {
-                    val allowed = cursor.getInt(6) == TelecomManager.PRESENTATION_ALLOWED
-                    val number = if (allowed) cursor.getString(2).orEmpty() else ""
-                    val name = if (allowed) cursor.getString(1)?.takeIf(String::isNotBlank) ?: number.ifBlank { "Unknown caller" }
-                        else "Private caller"
-                    rows += RecentCall(cursor.getLong(0), name, number, cursor.getInt(3), cursor.getLong(4), cursor.getLong(5))
-                }
+        val rows = mutableListOf<RecentCall>()
+        coroutineContext.ensureActive()
+        // Read the history actually available from Android, without an arbitrary cap.
+        // Provider failures propagate to the UI instead of pretending the history is empty.
+        val cursor = context.contentResolver.query(
+            CallLog.Calls.CONTENT_URI, projection, null, null,
+            "${CallLog.Calls.DATE} DESC, ${CallLog.Calls._ID} DESC",
+        ) ?: throw IllegalStateException("Call history is temporarily unavailable. Please try again.")
+        cursor.use {
+            while (cursor.moveToNext()) {
+                coroutineContext.ensureActive()
+                val allowed = cursor.getInt(6) == TelecomManager.PRESENTATION_ALLOWED
+                val number = if (allowed) cursor.getString(2).orEmpty() else ""
+                val name = if (allowed) cursor.getString(1)?.takeIf(String::isNotBlank) ?: number.ifBlank { "Unknown caller" }
+                    else "Private caller"
+                rows += RecentCall(cursor.getLong(0), name, number, cursor.getInt(3),
+                    if (cursor.isNull(4)) 0 else cursor.getLong(4),
+                    if (cursor.isNull(5)) -1 else cursor.getLong(5), cursor.getInt(6))
             }
-            rows
-        } catch (_: RuntimeException) {
-            emptyList()
         }
+        rows
     }
 
     internal suspend fun lookup(context: Context, number: String): CallerIdentity? = withContext(Dispatchers.IO) {
@@ -104,6 +115,8 @@ object ContactStore {
                     CallerIdentity(name, cursor.getString(1))
                 } else null
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: RuntimeException) {
             null
         }

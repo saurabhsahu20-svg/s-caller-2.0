@@ -1,0 +1,187 @@
+package com.scaller.premium.ui
+
+import android.provider.CallLog
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.scaller.premium.data.*
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+@Composable
+fun CallHistoryFilters(counts: CallHistoryCounts, selected: CallHistoryFilter, onSelect: (CallHistoryFilter) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        CallHistoryFilter.entries.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { filter ->
+                    FilterChip(selected = selected == filter, onClick = { onSelect(filter) },
+                        label = { Text("${filter.title} (${counts.forFilter(filter)})") },
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp))
+                }
+            }
+        }
+        if (counts.other > 0) Text("${counts.other} declined, blocked or other calls are included in All.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+fun CallHistorySelectionBar(
+    selectedCount: Int,
+    numberCount: Int,
+    allShownSelected: Boolean,
+    onSelectShown: () -> Unit,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("$selectedCount selected", style = MaterialTheme.typography.titleMedium)
+                    Text("$numberCount available numbers", style = MaterialTheme.typography.bodyMedium)
+                }
+                IconButton(onClick = onCancel) { SIcon(Symbol.CLOSE, description = "Cancel selection") }
+            }
+            TextButton(onClick = onSelectShown) { Text(if (allShownSelected) "Clear selection" else "Select shown") }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = onCopy, enabled = numberCount > 0, modifier = Modifier.weight(1f)) { SIcon(Symbol.COPY, Modifier.size(18.dp)); Spacer(Modifier.width(5.dp)); Text("Copy") }
+                TextButton(onClick = onShare, enabled = numberCount > 0, modifier = Modifier.weight(1f)) { SIcon(Symbol.SHARE, Modifier.size(18.dp)); Spacer(Modifier.width(5.dp)); Text("Share") }
+            }
+            Text("Only visible phone numbers are copied or shared. Calls are not deleted.", style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+fun CallHistoryCard(
+    call: RecentCall,
+    swipeEnabled: Boolean,
+    selectionMode: Boolean,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    onDetails: () -> Unit,
+    onCall: () -> Unit,
+    onMessage: () -> Unit,
+    onWhatsApp: () -> Unit,
+    onTelegram: () -> Unit,
+) {
+    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
+        if (selectionMode) {
+            Row(Modifier.fillMaxWidth().toggleable(selected, role = Role.Checkbox, onValueChange = { onSelect() }).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = selected, onCheckedChange = null)
+                Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(call.name.ifBlank { call.number.ifBlank { "Private caller" } }, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (call.number.isNotBlank()) Text(call.number, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${callTypeLabel(call.type)} · ${recordedStartLabel(call.timestamp)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        } else {
+            Column {
+                RecentCard(call, swipeEnabled, onCall, onMessage, onWhatsApp, onTelegram)
+                HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(formatRecordedDuration(call.durationSeconds), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onDetails) { SIcon(Symbol.INFO, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Details") }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CallHistoryDetailsSheet(
+    call: RecentCall,
+    history: List<RecentCall>,
+    contact: ContactEntry?,
+    onDismiss: () -> Unit,
+    onCall: () -> Unit,
+    onMessage: () -> Unit,
+) {
+    val counts = callHistoryCounts(history)
+    val hasNumber = call.visibleNumberKey() != null
+    val title = contact?.name ?: call.name.ifBlank { call.number.ifBlank { "Private caller" } }
+    val maximumHeight = (LocalConfiguration.current.screenHeightDp * .76f).dp
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = maximumHeight), contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item(key = "detail-heading") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ContactAvatar(title, contact?.photoUri, 52.dp, revision = contact?.lastUpdatedTimestamp ?: 0)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text("Call details", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(title, style = MaterialTheme.typography.titleLarge)
+                        if (call.number.isNotBlank()) Text(call.number, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = onDismiss) { SIcon(Symbol.CLOSE, description = "Close call details") }
+                }
+            }
+            item(key = "detail-actions") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = onCall, enabled = hasNumber, modifier = Modifier.weight(1f)) { SIcon(Symbol.PHONE, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Call") }
+                    FilledTonalButton(onClick = onMessage, enabled = hasNumber, modifier = Modifier.weight(1f)) { SIcon(Symbol.MESSAGE, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Message") }
+                }
+            }
+            item(key = "recorded-times") {
+                Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        DetailValue("Type", callTypeLabel(call.type))
+                        DetailValue("Recorded start", recordedStartLabel(call.timestamp))
+                        DetailValue("Recorded duration", formatRecordedDuration(call.durationSeconds))
+                        DetailValue("Approximate end", approximateCallEnd(call)?.let(::recordedStartLabel) ?: "Unavailable from this record")
+                        Text("Android's call log does not provide an exact end time. This estimate adds recorded duration to recorded start; ringing or waiting time may make it differ.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            item(key = "history-counts") {
+                Text(if (hasNumber) "Available history for this number" else "This entry only", style = MaterialTheme.typography.titleMedium)
+                Text("${counts.total} total · ${counts.incoming} incoming · ${counts.outgoing} outgoing · ${counts.missed} missed", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (hasNumber) "All matching records currently available from Android. Country-code variants stay separate." else "The caller number is unavailable. Other private calls are not grouped with this one.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+            }
+            items(history, key = { "detail:${it.id}" }) { record ->
+                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(callTypeLabel(record.type), style = MaterialTheme.typography.labelLarge, color = if (record.type == CallLog.Calls.MISSED_TYPE) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                        Text(recordedStartLabel(record.timestamp), style = MaterialTheme.typography.bodyMedium)
+                        Text(formatRecordedDuration(record.durationSeconds), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailValue(label: String, value: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+private fun recordedStartLabel(timestamp: Long): String = if (timestamp <= 0) "Not recorded" else
+    DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm:ss.SSS z", Locale.getDefault())
+        .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(timestamp))
+
+private fun callTypeLabel(type: Int): String = when (type) {
+    CallLog.Calls.INCOMING_TYPE -> "Incoming"
+    CallLog.Calls.OUTGOING_TYPE -> "Outgoing"
+    CallLog.Calls.MISSED_TYPE -> "Missed"
+    CallLog.Calls.REJECTED_TYPE -> "Declined"
+    CallLog.Calls.BLOCKED_TYPE -> "Blocked"
+    CallLog.Calls.VOICEMAIL_TYPE -> "Voicemail"
+    CallLog.Calls.ANSWERED_EXTERNALLY_TYPE -> "Answered elsewhere"
+    else -> "Call"
+}

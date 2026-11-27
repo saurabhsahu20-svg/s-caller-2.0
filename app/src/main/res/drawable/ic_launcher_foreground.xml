@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#163567" android:pathData="M54,22A32,32 0,1 0,54 86A32,32 0,1 0,54 22" />
-    <path android:fillColor="#4991FF" android:pathData="M70,34L42,34C33,34 29,41 33,48L58,60C61,62 59,66 55,66L35,66L35,75L58,75C72,75 79,61 67,53L45,42L70,42Z" />
-    <path android:fillColor="#B9DDFF" android:pathData="M74,33A4,4 0,1 0,74 41A4,4 0,1 0,74 33" />
-</vector>
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/s_caller_icon_foreground"
+    android:gravity="fill"
+    android:filter="true" />

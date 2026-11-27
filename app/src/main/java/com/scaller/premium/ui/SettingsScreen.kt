@@ -39,6 +39,7 @@ fun SettingsScreen(
     onIncomingChannel: () -> Unit,
     onAppSettings: () -> Unit,
     onSimNetwork: () -> Unit,
+    onCallingSettings: () -> Unit,
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
@@ -105,6 +106,16 @@ fun SettingsScreen(
                 }
             }
         }
+
+        SectionLabel("MULTIPLE CALLS")
+        Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Hold, switch and conference", style = MaterialTheme.typography.titleMedium)
+                Text("Use Hold & answer for a waiting caller. Swap between calls or merge them when your SIM and carrier support it.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        SettingRow(Symbol.GROUP, "Call waiting & carrier settings", "Manage call waiting in your phone's calling settings", null, onCallingSettings)
 
         SectionLabel("CALLING ACCESS")
         SettingRow(Symbol.PHONE, "Default phone app", "Receives and controls your calls", access.defaultPhone, onRole)

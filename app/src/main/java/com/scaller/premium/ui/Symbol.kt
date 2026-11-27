@@ -16,7 +16,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-enum class Symbol { PHONE, END_CALL, KEYPAD, CONTACTS, RECENTS, SETTINGS, SEARCH, CLOSE, CHECK, SHIELD, VOLUME, MIC, HOLD, BACKSPACE, PLUS, CHEVRON, SIM, BELL, LOCK, ARROW_BACK, INCOMING, OUTGOING, MISSED, MESSAGE, STAR, STAR_FILLED, CAMERA, WHATSAPP, TELEGRAM, FLIP, HAND }
+enum class Symbol { PHONE, END_CALL, KEYPAD, CONTACTS, RECENTS, SETTINGS, SEARCH, CLOSE, CHECK, SHIELD, VOLUME, MIC, HOLD, BACKSPACE, PLUS, CHEVRON, SIM, BELL, LOCK, ARROW_BACK, INCOMING, OUTGOING, MISSED, MESSAGE, STAR, STAR_FILLED, CAMERA, WHATSAPP, TELEGRAM, FLIP, HAND, SWAP, MERGE, GROUP, COPY, SHARE, INFO }
 
 /** Small original vector drawings, so the APK does not ship a large icon pack. */
 @Composable
@@ -47,6 +47,12 @@ fun SIcon(symbol: Symbol, modifier: Modifier = Modifier, color: Color = Material
                 Symbol.VOLUME -> { drawPath(Path().apply { moveTo(3f, 9f); lineTo(7f, 9f); lineTo(12f, 5f); lineTo(12f, 19f); lineTo(7f, 15f); lineTo(3f, 15f); close() }, color, style = line); drawArc(color, -55f, 110f, false, Offset(9f, 5f), Size(12f, 14f), style = line); drawArc(color, -55f, 110f, false, Offset(12f, 8f), Size(6f, 8f), style = line) }
                 Symbol.MIC -> { drawRoundRect(color, Offset(9f, 2f), Size(6f, 12f), androidx.compose.ui.geometry.CornerRadius(3f), style = line); drawArc(color, 0f, 180f, false, Offset(6f, 5f), Size(12f, 12f), style = line); ln(12f, 17f, 12f, 22f); ln(8f, 22f, 16f, 22f) }
                 Symbol.HOLD -> { ln(8f, 5f, 8f, 19f); ln(16f, 5f, 16f, 19f) }
+                Symbol.SWAP -> { ln(3f, 7f, 20f, 7f); ln(20f, 7f, 16f, 3f); ln(20f, 7f, 16f, 11f); ln(21f, 17f, 4f, 17f); ln(4f, 17f, 8f, 13f); ln(4f, 17f, 8f, 21f) }
+                Symbol.MERGE -> { ln(4f, 21f, 4f, 16f); ln(4f, 16f, 12f, 10f); ln(20f, 21f, 20f, 16f); ln(20f, 16f, 12f, 10f); ln(12f, 10f, 12f, 3f); ln(12f, 3f, 8f, 7f); ln(12f, 3f, 16f, 7f) }
+                Symbol.GROUP -> { drawCircle(color, 3f, Offset(9f, 7f), style = line); drawCircle(color, 2.5f, Offset(18f, 9f), style = line); drawArc(color, 180f, 180f, false, Offset(2f, 13f), Size(14f, 14f), style = line); drawArc(color, 220f, 140f, false, Offset(13f, 15f), Size(10f, 10f), style = line) }
+                Symbol.COPY -> { drawRoundRect(color, Offset(8f, 7f), Size(12f, 15f), androidx.compose.ui.geometry.CornerRadius(2f), style = line); drawPath(Path().apply { moveTo(15f, 3f); lineTo(5f, 3f); quadraticBezierTo(3f, 3f, 3f, 5f); lineTo(3f, 16f) }, color, style = line) }
+                Symbol.SHARE -> { ln(7f, 11f, 17f, 6f); ln(7f, 13f, 17f, 18f); drawCircle(color, 2.5f, Offset(5f, 12f), style = line); drawCircle(color, 2.5f, Offset(19f, 5f), style = line); drawCircle(color, 2.5f, Offset(19f, 19f), style = line) }
+                Symbol.INFO -> { drawCircle(color, 9f, Offset(12f, 12f), style = line); drawCircle(color, 1f, Offset(12f, 7f)); ln(12f, 11f, 12f, 17f) }
                 Symbol.BACKSPACE -> { drawPath(Path().apply { moveTo(9f, 5f); lineTo(21f, 5f); lineTo(21f, 19f); lineTo(9f, 19f); lineTo(2f, 12f); close() }, color, style = line); ln(12f, 9f, 17f, 15f); ln(17f, 9f, 12f, 15f) }
                 Symbol.PLUS -> { ln(12f, 4f, 12f, 20f); ln(4f, 12f, 20f, 12f) }
                 Symbol.CHEVRON -> { ln(9f, 5f, 16f, 12f); ln(16f, 12f, 9f, 19f) }

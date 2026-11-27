@@ -39,10 +39,10 @@ jobs:
       - name: Name and verify installable APK
         run: |
           mkdir -p delivery
-          cp app/build/outputs/apk/debug/app-debug.apk delivery/S-Caller-Premium-2.2.0-preview.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose delivery/S-Caller-Premium-2.2.0-preview.apk
+          cp app/build/outputs/apk/debug/app-debug.apk delivery/S-Caller-Premium-2.3.0-preview.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose delivery/S-Caller-Premium-2.3.0-preview.apk
           cd delivery
-          sha256sum S-Caller-Premium-2.2.0-preview.apk > SHA256SUMS.txt
+          sha256sum S-Caller-Premium-2.3.0-preview.apk > SHA256SUMS.txt
       - name: Downloadable preview APK
         uses: actions/upload-artifact@v4
         with:
@@ -70,12 +70,26 @@ jobs:
           retention-days: 14
 
   incoming-call-smoke:
-    name: Android 17 feature and incoming call tests
+    name: ${{ matrix.label }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 37
+            sdk: '37.0'
+            label: Android 17 feature and incoming call tests
+            evidence: Android-17-call-smoke-evidence
+          - api: 26
+            sdk: '26'
+            label: Android 8 minimum-version feature tests
+            evidence: Android-8-compatibility-evidence
     env:
       ANDROID_AVD_HOME: ${{ github.workspace }}/.ci-avd
+      TEST_SYSTEM_IMAGE: system-images;android-${{ matrix.sdk }};google_apis;x86_64
+      TEST_AVD_NAME: s-caller-api${{ matrix.api }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -103,7 +117,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libpulse0 libasound2t64 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6 libxkbfile1 libxrandr2 libgbm1 libxshmfence1 libxkbcommon0
-      - name: Install official Android 17 emulator image
+      - name: Install official Android emulator image
         run: |
           mkdir -p qa-results
           mkdir -p "$ANDROID_AVD_HOME"
@@ -114,17 +128,17 @@ jobs:
           import os, subprocess
           sdk = os.path.join(os.environ["ANDROID_HOME"], "cmdline-tools/20.0/bin/sdkmanager")
           subprocess.run([sdk, "--licenses"], input="y\n" * 100, text=True, check=True)
-          subprocess.run([sdk, "emulator", "platform-tools", "system-images;android-37.0;google_apis;x86_64"], check=True)
+          subprocess.run([sdk, "emulator", "platform-tools", os.environ["TEST_SYSTEM_IMAGE"]], check=True)
           PY
-          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/20.0/bin/avdmanager" create avd --force --name s-caller-api37 --path "$ANDROID_AVD_HOME/s-caller-api37.avd" --package "system-images;android-37.0;google_apis;x86_64" --device pixel_7
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/20.0/bin/avdmanager" create avd --force --name "$TEST_AVD_NAME" --path "$ANDROID_AVD_HOME/$TEST_AVD_NAME.avd" --package "$TEST_SYSTEM_IMAGE" --device pixel_7
           "$ANDROID_HOME/cmdline-tools/20.0/bin/avdmanager" list avd > qa-results/avd-definition.txt
       - name: Boot isolated Android emulator
         run: |
           "$ANDROID_HOME/emulator/emulator" -version > qa-results/emulator-version.txt
           "$ANDROID_HOME/emulator/emulator" -list-avds | tee qa-results/avd-list.txt
-          grep -Fxq s-caller-api37 qa-results/avd-list.txt
+          grep -Fxq "$TEST_AVD_NAME" qa-results/avd-list.txt
           "$ANDROID_HOME/emulator/emulator" -accel-check | tee qa-results/acceleration.txt
-          "$ANDROID_HOME/emulator/emulator" -avd s-caller-api37 -port 5554 -accel on -gpu swiftshader -no-window -noaudio -no-snapshot -no-boot-anim -camera-back none -camera-front none -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd "$TEST_AVD_NAME" -port 5554 -accel on -gpu swiftshader -no-window -noaudio -no-snapshot -no-boot-anim -camera-back none -camera-front none -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
           python3 - <<'PY'
           import os, subprocess, time
           adb = os.path.join(os.environ["ANDROID_HOME"], "platform-tools", "adb")
@@ -143,17 +157,18 @@ jobs:
           PY
       - name: Install preview and run feature tests
         run: |
-          "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 install -r delivery/S-Caller-Premium-2.2.0-preview.apk
+          "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 install -r delivery/S-Caller-Premium-2.3.0-preview.apk
           "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 install -r test-apk/app-debug-androidTest.apk
           python3 scripts/run_instrumentation.py --adb "$ANDROID_HOME/platform-tools/adb" --output qa-results
       - name: Exercise real Telecom callbacks
+        if: matrix.api == 37
         run: |
           python3 scripts/emulator_smoke.py --adb "$ANDROID_HOME/platform-tools/adb" --serial emulator-5554 --output qa-results
       - name: Runtime call evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Android-17-call-smoke-evidence
+          name: ${{ matrix.evidence }}
           path: qa-results/
           if-no-files-found: warn
           retention-days: 14

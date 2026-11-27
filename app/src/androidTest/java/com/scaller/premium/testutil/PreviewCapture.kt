@@ -9,10 +9,13 @@ import java.io.File
 
 /** Only synthetic fixtures / empty emulator screens are captured by these tests. */
 fun capturePreview(node: SemanticsNodeInteraction, filename: String) {
+    savePreviewBitmap(node.captureToImage().asAndroidBitmap(), filename)
+}
+
+fun savePreviewBitmap(bitmap: Bitmap, filename: String) {
     require(filename.matches(Regex("feature-[a-z-]+\\.png")))
     val directory = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "qa")
     check(directory.isDirectory || directory.mkdirs())
-    val bitmap = node.captureToImage().asAndroidBitmap()
     File(directory, filename).outputStream().use { output ->
         check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
     }

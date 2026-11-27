@@ -88,3 +88,23 @@ fun openSimNetworkSettings(context: Context): Result<Unit> {
     }
     return Result.failure(IllegalStateException("Open your phone's Settings, then Network & internet or SIMs."))
 }
+
+/** The carrier owns call waiting; this opens settings without sending a service code. */
+fun openCallingSettings(context: Context): Result<Unit> {
+    val actions = listOf(TelecomManager.ACTION_SHOW_CALL_SETTINGS, TelecomManager.ACTION_CHANGE_PHONE_ACCOUNTS)
+    for (action in actions) {
+        try {
+            val intent = Intent(action)
+            if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            return Result.success(Unit)
+        } catch (_: ActivityNotFoundException) {
+            // OEM phone-settings applications may not provide this public destination.
+        } catch (_: SecurityException) {
+            // Fall back to network settings on restricted devices.
+        } catch (_: RuntimeException) {
+            // Leave the user a working public settings destination when possible.
+        }
+    }
+    return openSimNetworkSettings(context)
+}

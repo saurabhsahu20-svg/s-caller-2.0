@@ -8,6 +8,16 @@ enum class AudioOutputType { EARPIECE, SPEAKER, WIRED_HEADSET, BLUETOOTH, OTHER 
 
 data class AudioOutput(val id: String, val label: String, val type: AudioOutputType)
 
+data class ConferenceParticipant(
+    val id: String,
+    val displayName: String,
+    val number: String,
+    val photoUri: String? = null,
+    val state: CallStatus,
+    val canDisconnect: Boolean = false,
+    val canSeparate: Boolean = false,
+)
+
 data class CallInfo(
     val id: String,
     val displayName: String,
@@ -21,6 +31,15 @@ data class CallInfo(
     val availableAccounts: List<DialerAccount> = emptyList(),
     /** Phonebook lookup only; a network-supplied caller name must never populate this. */
     val savedContactName: String? = null,
+    val isConference: Boolean = false,
+    val participants: List<ConferenceParticipant> = emptyList(),
+    val conferenceableCallIds: List<String> = emptyList(),
+    val canMergeConference: Boolean = false,
+    val canSwapConference: Boolean = false,
+    val canAnswer: Boolean = true,
+    val answerRequiresHold: Boolean = false,
+    val answerUnavailableReason: String? = null,
+    val swappableCallIds: List<String> = emptyList(),
 )
 
 data class CallUiState(
@@ -31,6 +50,9 @@ data class CallUiState(
     val message: String? = null,
     val availableAudioOutputs: List<AudioOutput> = emptyList(),
     val selectedAudioOutputId: String? = null,
+    /** Additional in-call placement only; false while no InCallService is bound. */
+    val canAddCall: Boolean = false,
+    val operationInProgress: Boolean = false,
 )
 
 /** Pure selection policy shared by the activity and notification layer. */
