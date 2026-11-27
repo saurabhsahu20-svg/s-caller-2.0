@@ -1,0 +1,68 @@
+{
+  "source_commit": "a7273571f2db4e1a49629a334932a46d84ae2cf4",
+  "workflow_run": 46051269389,
+  "build_job": 140682888511,
+  "build_job_conclusion": "success",
+  "unit_test_summary": {
+    "tests": 80,
+    "failures": 0,
+    "skipped": 0
+  },
+  "policy_test_summary": {
+    "tests": 34,
+    "failures": 0,
+    "skipped": 0
+  },
+  "lint_issues": {
+    "Fatal": 0,
+    "Error": 0,
+    "Warning": 23
+  },
+  "apk_identity": {
+    "ci_sha256": "31ceb9ee04714c6fff6eff1f3173ba78ceea52eec7907b2618eaacb2932e900b",
+    "filename": "S-Caller-Premium-2.3.0-preview.apk",
+    "size_bytes": 12672704,
+    "sha256": "00711d3cf49f6d5233a0e163808df80936fd7dd9e1704eb87ec1c0d1e0983e32",
+    "certificate_sha256": "bb734212d7dc70253bc443a460969797cd987938287fbb14ada19d5f2471a92f",
+    "signature_schemes": [
+      "v2",
+      "v3"
+    ],
+    "package": "com.scaller.premium.preview",
+    "version_name": "2.3.0-preview",
+    "version_code": 20300,
+    "min_sdk": 26,
+    "target_sdk": 37,
+    "byte_identical_non_meta_inf_entries": 70
+  },
+  "artifacts": {
+    "apk": {
+      "id": 15225081543,
+      "zip_sha256": "cb75f742fcd864c37ef627ed83ba9443040adf2d88278558cddd9bc3ec8dcd88"
+    },
+    "verification_reports": {
+      "id": 15224592062,
+      "zip_sha256": "b050b424efdba7180855604ba0cc307e02f7e95bc9705d73c41646f829358cec"
+    },
+    "android8": {
+      "id": 15224357501,
+      "zip_sha256": "691d8fa7624a0c799fe699e7f90a4b20544da3bddb2c66fc3806469bf48580c3"
+    },
+    "android17": {
+      "id": 15224164512,
+      "zip_sha256": "50aec34edcea2f015ab79e6f8047f654c795796541e456d2cfb0be1b135487b6"
+    }
+  },
+  "scope": "Build, tests, lint and signed artifact identity. Device runtime results are recorded separately.",
+  "workflow_conclusion": "success",
+  "android8_job": 140683439405,
+  "android17_job": 140683439440,
+  "python_parser_transport_tests": 13,
+  "runtime_summary": {
+    "tests": 12,
+    "passed": 12,
+    "failed": 0,
+    "not_exercised": 0,
+    "cleanup_errors": []
+  }
+}

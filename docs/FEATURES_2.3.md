@@ -8,7 +8,7 @@ When a second incoming call arrives during an active call, the call screen repre
 
 If the carrier cannot hold the first call, the incoming screen explains the limitation. Decline remains available. An explicit **End current call** action asks for confirmation and disconnects only that selected call; answering the waiting caller remains a separate action.
 
-Call-operation buttons are temporarily disabled while an operation waits for platform confirmation. Operations have an eight-second bound and stop when their exact call identities, memberships or session become invalid. If preparation is canceled after the first call has already become held, that actual state remains visible with **Resume**; the app does not automatically resume into an unrelated or newly arriving call.
+Call-operation buttons are temporarily disabled while an operation waits for platform confirmation. Operations have an eight-second bound and stop when their exact call identities, memberships or session become invalid. If preparation is canceled after the first call has already become held, the actual held state remains visible; **Resume** or **Swap** is offered only when current call states and capabilities allow it. The app does not automatically resume into an unrelated or newly arriving call.
 
 ## Swap and additional calls
 

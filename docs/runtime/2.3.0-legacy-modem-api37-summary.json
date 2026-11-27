@@ -1,0 +1,47 @@
+{
+  "started_at": "2026-11-27T18:05:32.040627+00:00",
+  "serial": "emulator-5554",
+  "package": "com.scaller.premium.preview",
+  "status": "failed",
+  "tests": [
+    {
+      "name": "app_launch_and_default_dialer_setup",
+      "status": "passed",
+      "at": "2026-11-27T18:05:41.863463+00:00"
+    }
+  ],
+  "observations": {
+    "device": {
+      "ro.build.version.release": "17",
+      "ro.build.version.sdk": "37",
+      "ro.build.fingerprint": "google/sdk_gphone64_x86_64/emu64xa:17/CE2A.260420.051.A3/16571990:userdebug/dev-keys",
+      "ro.product.model": "sdk_gphone64_x86_64"
+    },
+    "virtual_modem": "gsm voice state: home\r\ngsm data state:  home\r\nOK\r\n",
+    "credential_verification": {
+      "user_id": 0,
+      "verified": true,
+      "method": "locksettings verify with nonempty test PIN during setup"
+    },
+    "02-before-locked-call": {
+      "showing": "true",
+      "occluded": "false",
+      "screenState": "SCREEN_STATE_OFF",
+      "interactiveState": "INTERACTIVE_STATE_SLEEP",
+      "credentialVerified": "true",
+      "deviceLocked": "true"
+    }
+  },
+  "call_state_source": "fresh dumpsys telecom CallsManager.mCalls only",
+  "call_transitions": [],
+  "limits": [
+    "No physical-device or Motorola firmware test",
+    "No real carrier call",
+    "No call audio test"
+  ],
+  "failure_stage": "locked-answer",
+  "failure_category": "environment",
+  "failure": "Timed out waiting for fresh synthetic call RINGING in Telecom",
+  "cleanup_errors": [],
+  "finished_at": "2026-11-27T18:06:22.307154+00:00"
+}

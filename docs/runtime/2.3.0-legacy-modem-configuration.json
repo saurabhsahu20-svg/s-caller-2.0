@@ -1,0 +1,1 @@
+{"requested_mode":"legacy","feature_override":"-feature -ModemSimulator","reason":"Exercise multiple synthetic incoming calls through the normal Android Telecom framework"}
