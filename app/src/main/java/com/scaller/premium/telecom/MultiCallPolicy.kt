@@ -18,6 +18,7 @@ internal data class MultiCallFact(
     val canSeparate: Boolean = false,
     val canDisconnect: Boolean = false,
     val activeChildId: String? = null,
+    val answeringDropsForeground: Boolean = false,
 )
 
 internal sealed interface CallPreparation {
@@ -26,7 +27,7 @@ internal sealed interface CallPreparation {
     data class Blocked(val reason: String) : CallPreparation
 }
 
-internal enum class HoldProgress { WAIT, READY, CANCEL }
+internal enum class HoldProgress { WAIT, READY, ANSWERED, CANCEL }
 
 internal object MultiCallPolicy {
     private val conversationStates = setOf(CallStatus.ACTIVE, CallStatus.HOLDING)
@@ -52,10 +53,31 @@ internal object MultiCallPolicy {
         val active = others.filter { it.state == CallStatus.ACTIVE }
         if (active.size > 1) return blocked("The phone cannot safely hold all current calls.")
         val current = active.singleOrNull() ?: return CallPreparation.Ready
+        if (target.answeringDropsForeground) {
+            return blocked("Your phone reports that answering would end the current call. End it yourself before answering.")
+        }
         // Do not rely on Telecom's answer fallback: it can disconnect an existing call
         // when there is no free hold slot. Only an actual current HOLD capability is safe.
         if (!current.canHold) return blocked("The current call cannot be held. End it yourself before answering.")
         return CallPreparation.HoldFirst(current.id)
+    }
+
+    /** Telephony can intentionally defer a same-account waiting-call hold until Answer. */
+    fun canAnswerWithNativeHold(calls: List<MultiCallFact>, incomingId: String, activeId: String): Boolean {
+        if (answer(calls, incomingId) != CallPreparation.HoldFirst(activeId)) return false
+        val live = calls.filter { !it.hasParent && it.state !in endedStates }
+        if (live.size != 2) return false
+        val active = live.singleOrNull { it.id == activeId } ?: return false
+        val incoming = live.singleOrNull { it.id == incomingId } ?: return false
+        return active.source != null && active.source == incoming.source
+    }
+
+    /** After Answer was issued, the protected caller may legitimately hang up. */
+    fun answerObserved(calls: List<MultiCallFact>, incomingId: String, protectedId: String?): Boolean {
+        if (calls.none { it.id == incomingId && it.state == CallStatus.ACTIVE }) return false
+        if (protectedId == null) return true
+        val protectedCall = calls.firstOrNull { it.id == protectedId }
+        return protectedCall == null || protectedCall.state == CallStatus.HOLDING || protectedCall.state in endedStates
     }
 
     fun addCall(calls: List<MultiCallFact>, platformAllows: Boolean): CallPreparation {
@@ -73,14 +95,24 @@ internal object MultiCallPolicy {
 
     fun holdProgress(calls: List<MultiCallFact>, heldId: String, answerTargetId: String?): HoldProgress {
         if (unresolvedConference(calls)) return HoldProgress.CANCEL
-        if (answerTargetId != null && calls.none {
-            it.id == answerTargetId && !it.hasParent && it.state == CallStatus.RINGING
-        }) return HoldProgress.CANCEL
-        val held = calls.singleOrNull { it.id == heldId } ?: return HoldProgress.CANCEL
-        if (held.hasParent || held.state in endedStates) return HoldProgress.CANCEL
+        val target = answerTargetId?.let { id -> calls.singleOrNull { it.id == id && !it.hasParent } }
+        if (answerTargetId != null && target == null) return HoldProgress.CANCEL
         val others = calls.filter { !it.hasParent && it.id != heldId && it.id != answerTargetId && it.state !in endedStates }
         if (others.any { it.state != CallStatus.HOLDING &&
                 !(answerTargetId != null && it.state == CallStatus.RINGING) }) return HoldProgress.CANCEL
+        val held = calls.singleOrNull { it.id == heldId }
+        if (held?.hasParent == true) return HoldProgress.CANCEL
+        // Some providers combine Hold and Answer. Callbacks may arrive in either order;
+        // never send a second Answer or declare success while the protected call is active.
+        if (target?.state == CallStatus.ACTIVE) {
+            return when {
+                answerObserved(calls, target.id, heldId) -> HoldProgress.ANSWERED
+                held?.state == CallStatus.ACTIVE -> HoldProgress.WAIT
+                else -> HoldProgress.CANCEL
+            }
+        }
+        if (target != null && target.state != CallStatus.RINGING) return HoldProgress.CANCEL
+        if (held == null || held.state in endedStates) return HoldProgress.CANCEL
         return when (held.state) {
             CallStatus.HOLDING -> HoldProgress.READY
             // Capabilities may be temporarily removed while the request is being processed.

@@ -6,13 +6,62 @@ import org.junit.Test
 class MultiCallPolicyTest {
     private fun active(id: String = "first", hold: Boolean = true, source: String? = "carrier") =
         MultiCallFact(id, CallStatus.ACTIVE, canHold = hold, supportsHold = true, source = source)
-    private fun ringing(id: String = "waiting") = MultiCallFact(id, CallStatus.RINGING)
+    private fun ringing(id: String = "waiting", source: String? = null) =
+        MultiCallFact(id, CallStatus.RINGING, source = source)
     private fun held(id: String = "second", resume: Boolean = true, source: String? = "carrier") =
         MultiCallFact(id, CallStatus.HOLDING, canHold = resume, supportsHold = true, source = source)
 
     @Test fun waitingAnswerNamesTheExactActiveCallToHold() {
         val calls = listOf(active(), ringing())
         assertEquals(CallPreparation.HoldFirst("first"), MultiCallPolicy.answer(calls, "waiting"))
+    }
+
+    @Test fun twoSameAccountCallsUseNativeHoldAndAnswerOnlyWithCurrentHold() {
+        val incoming = ringing(source = "carrier")
+        val calls = listOf(active(), incoming)
+        assertTrue(MultiCallPolicy.canAnswerWithNativeHold(calls, "waiting", "first"))
+        assertEquals(CallPreparation.HoldFirst("first"), MultiCallPolicy.answer(calls, "waiting"))
+        assertFalse(MultiCallPolicy.canAnswerWithNativeHold(listOf(active(hold = false), incoming), "waiting", "first"))
+        assertTrue(MultiCallPolicy.canAnswerWithNativeHold(calls + held("ended").copy(state = CallStatus.DISCONNECTED), "waiting", "first"))
+    }
+
+    @Test fun nativeAnswerNeverTreatsDifferentOrUnknownAccountsAsTheSameAccount() {
+        val current = active(source = "telephony:UserHandle{0}:SIM-1")
+        val incoming = ringing(source = "telephony:UserHandle{0}:SIM-2")
+        for (calls in listOf(
+            listOf(current, incoming),
+            listOf(current, incoming.copy(source = null)),
+            listOf(current.copy(source = null), incoming),
+            listOf(current.copy(source = null), incoming.copy(source = null)),
+        )) {
+            assertFalse(MultiCallPolicy.canAnswerWithNativeHold(calls, "waiting", "first"))
+            assertEquals(CallPreparation.HoldFirst("first"), MultiCallPolicy.answer(calls, "waiting"))
+        }
+    }
+
+    @Test fun thirdLiveCallPreventsNativeAnswerEvenWhenAccountsMatch() {
+        val pair = listOf(active(), ringing(source = "carrier"))
+        for (third in listOf(held("third"), ringing("third"), active("third"),
+            active("third").copy(state = CallStatus.CONNECTING))) {
+            assertFalse(MultiCallPolicy.canAnswerWithNativeHold(pair + third, "waiting", "first"))
+        }
+    }
+
+    @Test fun nativeAnswerRequiresTheExactIncomingAndProtectedCallIdentities() {
+        val calls = listOf(active(), ringing(source = "carrier"))
+        assertFalse(MultiCallPolicy.canAnswerWithNativeHold(calls, "removed", "first"))
+        assertFalse(MultiCallPolicy.canAnswerWithNativeHold(calls, "waiting", "removed"))
+        assertFalse(MultiCallPolicy.canAnswerWithNativeHold(calls, "waiting", "waiting"))
+        assertFalse(MultiCallPolicy.canAnswerWithNativeHold(listOf(active(), active("waiting")), "waiting", "first"))
+        assertFalse(MultiCallPolicy.canAnswerWithNativeHold(listOf(active(), ringing("replacement", "carrier")), "waiting", "first"))
+    }
+
+    @Test fun answeringDropsForegroundWarningOverridesAnAdvertisedHoldCapability() {
+        val incoming = ringing(source = "carrier").copy(answeringDropsForeground = true)
+        val calls = listOf(active(), incoming)
+        assertTrue(MultiCallPolicy.answer(calls, "waiting") is CallPreparation.Blocked)
+        assertFalse(MultiCallPolicy.canAnswerWithNativeHold(calls, "waiting", "first"))
+        assertEquals(CallPreparation.Ready, MultiCallPolicy.answer(listOf(incoming), "waiting"))
     }
 
     @Test fun unsupportedCurrentHoldNeverUsesSupportHoldAsADisconnectFallback() {
@@ -43,11 +92,48 @@ class MultiCallPolicyTest {
         assertEquals(HoldProgress.READY, MultiCallPolicy.holdProgress(listOf(held("first"), ringing()), "first", "waiting"))
     }
 
+    @Test fun answeredWaitingCallCompletesIfProtectedCallerHangsUpOrIsRemoved() {
+        val answered = active("waiting")
+        for (state in listOf(CallStatus.HOLDING, CallStatus.DISCONNECTING, CallStatus.DISCONNECTED)) {
+            assertTrue(MultiCallPolicy.answerObserved(listOf(active().copy(state = state), answered), "waiting", "first"))
+        }
+        assertTrue(MultiCallPolicy.answerObserved(listOf(answered), "waiting", "first"))
+        assertTrue(MultiCallPolicy.answerObserved(listOf(answered), "waiting", null))
+    }
+
+    @Test fun answerCompletionStillRequiresExactIncomingActiveAndProtectedCallNotActive() {
+        assertFalse(MultiCallPolicy.answerObserved(listOf(active(), active("waiting")), "waiting", "first"))
+        for (state in listOf(CallStatus.RINGING, CallStatus.CONNECTING, CallStatus.DISCONNECTED)) {
+            val incoming = ringing().copy(state = state)
+            assertFalse(MultiCallPolicy.answerObserved(listOf(held("first"), incoming), "waiting", "first"))
+            assertFalse(MultiCallPolicy.answerObserved(listOf(incoming), "waiting", "first"))
+        }
+        assertFalse(MultiCallPolicy.answerObserved(listOf(held("first"), active("replacement")), "waiting", "first"))
+        assertFalse(MultiCallPolicy.answerObserved(listOf(active("replacement")), "waiting", "first"))
+        assertFalse(MultiCallPolicy.answerObserved(listOf(active(), held("different-call"), active("waiting")), "waiting", "first"))
+    }
+
     @Test fun lateHoldCannotAnswerARemovedOrReplacedIncomingCall() {
         val firstHeld = held("first")
         assertEquals(HoldProgress.CANCEL, MultiCallPolicy.holdProgress(listOf(firstHeld), "first", "waiting"))
         assertEquals(HoldProgress.CANCEL, MultiCallPolicy.holdProgress(listOf(firstHeld, ringing("replacement")), "first", "waiting"))
-        assertEquals(HoldProgress.CANCEL, MultiCallPolicy.holdProgress(listOf(firstHeld, active("waiting")), "first", "waiting"))
+        assertEquals(HoldProgress.CANCEL, MultiCallPolicy.holdProgress(listOf(firstHeld, active("replacement")), "first", "waiting"))
+    }
+
+    @Test fun atomicHoldAndAnswerAcceptsEitherCallbackOrderWithoutAnotherAnswer() {
+        assertEquals(HoldProgress.WAIT, MultiCallPolicy.holdProgress(listOf(active(), active("waiting")), "first", "waiting"))
+        assertEquals(HoldProgress.ANSWERED, MultiCallPolicy.holdProgress(listOf(held("first"), active("waiting")), "first", "waiting"))
+        assertEquals(HoldProgress.READY, MultiCallPolicy.holdProgress(listOf(held("first"), ringing()), "first", "waiting"))
+        assertEquals(HoldProgress.CANCEL, MultiCallPolicy.holdProgress(listOf(held("first"), active("waiting"), active("other")), "first", "waiting"))
+    }
+
+    @Test fun automaticallyAnsweredExactCallCompletesWhenProtectedCallerEnds() {
+        for (state in listOf(CallStatus.DISCONNECTING, CallStatus.DISCONNECTED)) {
+            assertEquals(HoldProgress.ANSWERED, MultiCallPolicy.holdProgress(
+                listOf(active().copy(state = state), active("waiting")), "first", "waiting"))
+        }
+        assertEquals(HoldProgress.ANSWERED, MultiCallPolicy.holdProgress(listOf(active("waiting")), "first", "waiting"))
+        assertEquals(HoldProgress.CANCEL, MultiCallPolicy.holdProgress(listOf(active("replacement")), "first", "waiting"))
     }
 
     @Test fun removedFirstCallOrNewActiveCallCancelsPendingPreparation() {

@@ -456,12 +456,12 @@ class Harness:
             raise CheckFailure("Disposable emulator must be running owner user 0", "environment")
         self.observe("device", {name: self.shell("getprop", name).strip() for name in (
             "ro.build.version.release", "ro.build.version.sdk", "ro.build.fingerprint", "ro.product.model")})
-        self.shell("logcat", "-c")
+        self.shell("logcat", "-b", "main", "-b", "system", "-b", "crash", "-b", "radio", "-c")
         # Stream from the start: a late snapshot alone can lose launch/call events
         # when a fresh system image fills its ring buffers with background noise.
         self.logcat_stream = self.output.joinpath("live-logcat.txt").open("wb")
         self.logcat_process = subprocess.Popen(
-            [self.adb, "-s", self.serial, "logcat", "-v", "threadtime"],
+            [self.adb, "-s", self.serial, "logcat", "-b", "main", "-b", "system", "-b", "crash", "-b", "radio", "-v", "threadtime"],
             stdout=self.logcat_stream, stderr=subprocess.STDOUT,
         )
         if "package:" not in self.shell("pm", "path", PACKAGE, check=False):
@@ -725,6 +725,7 @@ class Harness:
             self.checkpoint("99-final")
             for suffix, args in (
                 ("logcat.txt", ("logcat", "-d", "-v", "threadtime")),
+                ("radio-logcat.txt", ("logcat", "-b", "radio", "-d", "-v", "threadtime")),
                 ("telecom.txt", ("dumpsys", "telecom")),
                 ("notifications.txt", ("dumpsys", "notification", "--noredact")),
                 ("package-final.txt", ("dumpsys", "package", PACKAGE)),

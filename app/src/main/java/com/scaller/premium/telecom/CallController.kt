@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.telecom.Call
+import android.telecom.Connection
 import android.telecom.DisconnectCause
 import android.telecom.PhoneAccountHandle
 import android.telecom.PhoneAccountSuggestion
@@ -203,6 +204,7 @@ object CallController {
             canSeparate = details.can(Call.Details.CAPABILITY_SEPARATE_FROM_CONFERENCE),
             canDisconnect = details.can(Call.Details.CAPABILITY_DISCONNECT_FROM_CONFERENCE),
             activeChildId = if (Build.VERSION.SDK_INT >= 30) entryFor(call.genericConferenceActiveChildCall)?.id else null,
+            answeringDropsForeground = details.extras?.getBoolean(Connection.EXTRA_ANSWERING_DROPS_FG_CALL) == true,
         )
     }
 
@@ -291,10 +293,17 @@ object CallController {
 
     fun answer(id: String) = onMain {
         if (!entries.containsKey(id) || !operationAvailable()) return@onMain
-        when (val plan = MultiCallPolicy.answer(callFacts(), id)) {
+        val facts = callFacts()
+        when (val plan = MultiCallPolicy.answer(facts, id)) {
             is CallPreparation.Blocked -> message(plan.reason)
             CallPreparation.Ready -> answerNow(id)
             is CallPreparation.HoldFirst -> {
+                if (MultiCallPolicy.canAnswerWithNativeHold(facts, id, plan.activeId)) {
+                    // AOSP Telephony skips a standalone hold during call waiting. The exact
+                    // incoming Call's Answer performs the same-account hold/answer sequence.
+                    answerNow(id, plan.activeId, allowNativeHold = true)
+                    return@onMain
+                }
                 val active = entries[plan.activeId] ?: return@onMain
                 service?.prepareToFinishRinging(id)
                 beginOperation(PendingOperation.AnswerAfterHold(++operationToken, plan.activeId, id))
@@ -303,16 +312,19 @@ object CallController {
         }
     }
 
-    private fun answerNow(id: String, protectedCallId: String? = null) {
+    private fun answerNow(id: String, protectedCallId: String? = null, allowNativeHold: Boolean = false) {
         val entry = entries[id] ?: return
-        if (MultiCallPolicy.answer(callFacts(), id) != CallPreparation.Ready) {
+        val facts = callFacts()
+        val canAnswer = MultiCallPolicy.answer(facts, id) == CallPreparation.Ready ||
+            (allowNativeHold && protectedCallId != null &&
+                MultiCallPolicy.canAnswerWithNativeHold(facts, id, protectedCallId))
+        if (!canAnswer) {
             message("The calls changed before answering. Please try again.")
             return
         }
         service?.prepareToFinishRinging(id)
         observe(setOfNotNull(id, protectedCallId), "The phone has not confirmed that the call was answered.",
-            complete = { facts -> facts.any { it.id == id && it.state == CallStatus.ACTIVE } &&
-                (protectedCallId == null || facts.any { it.id == protectedCallId && it.state == CallStatus.HOLDING }) },
+            complete = { facts -> MultiCallPolicy.answerObserved(facts, id, protectedCallId) },
             valid = { facts -> facts.any { it.id == id && !it.hasParent &&
                 it.state in setOf(CallStatus.RINGING, CallStatus.CONNECTING, CallStatus.ACTIVE) } })
         operationAction { entry.call.answer(VideoProfile.STATE_AUDIO_ONLY) }
@@ -591,6 +603,7 @@ object CallController {
                 operation.activeId, operation.incomingId)) {
                 HoldProgress.WAIT -> Unit
                 HoldProgress.CANCEL -> cancelOperation("The calls changed before Hold and answer completed.")
+                HoldProgress.ANSWERED -> clearOperation()
                 HoldProgress.READY -> {
                     clearOperation()
                     answerNow(operation.incomingId, operation.activeId)
@@ -599,7 +612,8 @@ object CallController {
             is PendingOperation.PlaceAfterHold -> when (MultiCallPolicy.holdProgress(facts,
                 operation.activeId, answerTargetId = null)) {
                 HoldProgress.WAIT -> Unit
-                HoldProgress.CANCEL -> cancelOperation("The current call changed. The additional call was not placed.")
+                HoldProgress.CANCEL, HoldProgress.ANSWERED ->
+                    cancelOperation("The current call changed. The additional call was not placed.")
                 HoldProgress.READY -> {
                     clearOperation()
                     placeAdditionalNow(operation.placement)
