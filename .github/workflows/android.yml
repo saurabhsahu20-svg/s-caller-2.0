@@ -61,3 +61,73 @@ jobs:
             app/build/reports/lint-results-debug.xml
           if-no-files-found: ignore
           retention-days: 14
+
+  incoming-call-smoke:
+    name: Android 17 incoming call smoke test
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download this run's verified APK
+        uses: actions/download-artifact@v4
+        with:
+          name: S-Caller-Premium-APK
+          path: delivery
+      - name: Verify APK checksum
+        working-directory: delivery
+        run: sha256sum --check SHA256SUMS.txt
+      - name: Install official Android 17 emulator image
+        run: |
+          mkdir -p qa-results
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmdline-tools;20.0"
+          python3 - <<'PY'
+          import os, subprocess
+          sdk = os.path.join(os.environ["ANDROID_HOME"], "cmdline-tools/20.0/bin/sdkmanager")
+          subprocess.run([sdk, "--licenses"], input="y\n" * 100, text=True, check=True)
+          subprocess.run([sdk, "emulator", "platform-tools", "system-images;android-37.0;google_apis;x86_64"], check=True)
+          PY
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/20.0/bin/avdmanager" create avd --force --name s-caller-api37 --package "system-images;android-37.0;google_apis;x86_64" --device pixel_7
+      - name: Boot isolated Android emulator
+        run: |
+          "$ANDROID_HOME/emulator/emulator" -version > qa-results/emulator-version.txt
+          "$ANDROID_HOME/emulator/emulator" -accel-check | tee qa-results/acceleration.txt
+          "$ANDROID_HOME/emulator/emulator" -avd s-caller-api37 -port 5554 -accel on -gpu swiftshader -no-window -noaudio -no-snapshot -no-boot-anim -camera-back none -camera-front none -memory 3072 -cores 2 > qa-results/emulator.log 2>&1 &
+          python3 - <<'PY'
+          import subprocess, time
+          deadline = time.monotonic() + 240
+          while time.monotonic() < deadline:
+              try:
+                  result = subprocess.run(["adb", "-s", "emulator-5554", "shell", "getprop", "sys.boot_completed"], text=True, capture_output=True, timeout=15)
+              except subprocess.TimeoutExpired:
+                  continue
+              if result.returncode == 0 and result.stdout.strip() == "1":
+                  print("Android emulator boot completed")
+                  break
+              time.sleep(3)
+          else:
+              raise SystemExit("Android emulator did not boot within four minutes")
+          PY
+      - name: Install preview and exercise real Telecom callbacks
+        run: |
+          adb -s emulator-5554 install -r delivery/S-Caller-Premium-2.0.0-preview.apk
+          python3 scripts/emulator_smoke.py --serial emulator-5554 --output qa-results
+      - name: Runtime call evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-17-call-smoke-evidence
+          path: qa-results/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Stop test emulator
+        if: always()
+        run: adb -s emulator-5554 emu kill || true

@@ -1,0 +1,418 @@
+#!/usr/bin/env python3
+"""Exercise real Telecom incoming calls on a disposable Android emulator only.
+
+The installed preview APK is never replaced by a test double. Incoming events use
+the emulator's virtual modem; UI actions must change the modem call state. This
+does not place real telephone calls, and it cannot validate audio or OEM firmware.
+"""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+import traceback
+import xml.etree.ElementTree as ET
+
+
+PACKAGE = "com.scaller.premium.preview"
+MAIN = PACKAGE + "/com.scaller.premium.MainActivity"
+CALL = PACKAGE + "/com.scaller.premium.CallActivity"
+NUMBERS = ("15551230001", "15551230002")
+TEST_PIN = "246810"
+REMOTE_XML = "/sdcard/scaller-smoke-window.xml"
+
+
+class CheckFailure(RuntimeError):
+    def __init__(self, message: str, category: str = "product_assertion"):
+        super().__init__(message)
+        self.category = category
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def parse_keyguard(text: str) -> dict[str, str]:
+    """Only read the delegate state, not an unrelated 'showing' property."""
+    match = re.search(r"(?m)^\s*KeyguardServiceDelegate[^\n]*\n", text)
+    if not match:
+        return {}
+    block = text[match.end():]
+    result = {}
+    for key in ("showing", "occluded", "secure", "screenState", "interactiveState"):
+        value = re.search(r"(?m)^\s*" + key + r"\s*=\s*([^\n]+)", block)
+        if value:
+            result[key] = value.group(1).strip()
+    return result
+
+
+def bounds(node: ET.Element) -> tuple[int, int, int, int] | None:
+    match = re.fullmatch(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", node.get("bounds", ""))
+    if not match:
+        return None
+    rect = tuple(int(value) for value in match.groups())
+    return rect if rect[2] > rect[0] and rect[3] > rect[1] else None
+
+
+def control(tree: ET.Element, label: str) -> ET.Element | None:
+    """Find the real clickable parent; the visible label may sit below its button."""
+    parents = {child: parent for parent in tree.iter() for child in parent}
+    candidates = []
+    for node in tree.iter("node"):
+        if node.get("package") != PACKAGE:
+            continue
+        if label not in (node.get("text", ""), node.get("content-desc", "")):
+            continue
+        target = node
+        while target is not None and target.get("package") == PACKAGE:
+            if target.get("clickable") == "true" and target.get("enabled") == "true" and bounds(target):
+                # A content description identifies the icon-button unambiguously.
+                candidates.append((0 if node.get("content-desc") == label else 1, target))
+                break
+            target = parents.get(target)
+    return min(candidates, key=lambda item: item[0])[1] if candidates else None
+
+
+class Harness:
+    def __init__(self, serial: str, output: Path, adb: str):
+        self.serial, self.output, self.adb = serial, output, adb
+        self.output.mkdir(parents=True, exist_ok=True)
+        self.guard_passed = False
+        self.pin_set = False
+        self.stage = "preflight"
+        self.record = {
+            "started_at": utc_now(), "serial": serial, "package": PACKAGE,
+            "status": "running", "tests": [], "observations": {},
+            "limits": ["No physical-device or Motorola firmware test", "No real carrier call", "No call audio test"],
+        }
+        self.command_log = self.output / "commands.log"
+
+    def adb_command(self, *args: str, check: bool = True, timeout: int = 25, binary: bool = False):
+        command = [self.adb, "-s", self.serial, *args]
+        with self.command_log.open("a", encoding="utf-8") as log:
+            log.write(f"{utc_now()} [{self.stage}] {json.dumps(command)}\n")
+        try:
+            result = subprocess.run(command, capture_output=True, timeout=timeout)
+        except (subprocess.TimeoutExpired, OSError) as error:
+            raise CheckFailure(f"ADB command failed: {args}: {error}", "automation") from error
+        if binary:
+            output = result.stdout
+        else:
+            output = (result.stdout + result.stderr).decode("utf-8", errors="replace")
+            with self.command_log.open("a", encoding="utf-8") as log:
+                log.write(f"exit={result.returncode}\n{output}\n")
+        if check and result.returncode:
+            raise CheckFailure(f"ADB command {args} exited {result.returncode}: {str(output)[-1800:]}", "environment")
+        return output
+
+    def shell(self, *args: str, **kwargs) -> str:
+        return self.adb_command("shell", *args, **kwargs)
+
+    def emu(self, *args: str, check: bool = True) -> str:
+        result = self.adb_command("emu", *args, check=check)
+        if check and re.search(r"(?m)^KO\b", result):
+            raise CheckFailure(f"Virtual modem command failed: {args}: {result}", "environment")
+        return result
+
+    def expect(self, description, probe, timeout=35, category="product_assertion"):
+        deadline = time.monotonic() + timeout
+        last_error = None
+        while time.monotonic() < deadline:
+            try:
+                result = probe()
+                if result:
+                    return result
+                last_error = None
+            except CheckFailure as error:
+                last_error = error
+            time.sleep(0.75)
+        if last_error:
+            raise CheckFailure(f"{description}: {last_error}", last_error.category)
+        raise CheckFailure(f"Timed out waiting for {description}", category)
+
+    def observe(self, name: str, value):
+        self.record["observations"][name] = value
+
+    def passed(self, name: str):
+        self.record["tests"].append({"name": name, "status": "passed", "at": utc_now()})
+        print(f"PASS: {name}", flush=True)
+
+    def call_state(self, number: str) -> str | None:
+        lines = self.emu("gsm", "list")
+        for line in lines.splitlines():
+            if number in re.sub(r"[ +()-]", "", line):
+                match = re.search(r":\s*([a-z_]+)\s*$", line, re.IGNORECASE)
+                if match:
+                    return match.group(1).lower()
+        return None
+
+    def keyguard(self) -> dict[str, str]:
+        return parse_keyguard(self.shell("dumpsys", "window", "policy"))
+
+    def is_resumed(self, component: str) -> bool:
+        data = self.shell("dumpsys", "activity", "activities")
+        for line in data.splitlines():
+            if re.search(r"(?:mResumedActivity|topResumedActivity|ResumedActivity|Resumed):?\s*[:=]", line) and component in line:
+                return True
+        # Some Android releases spell the top-resumed field differently. A focused
+        # app window is independent visible-window evidence, not a stack-history hit.
+        data = self.shell("dumpsys", "window", "windows")
+        return any(component in line and "mCurrentFocus=" in line for line in data.splitlines())
+
+    def dump_ui(self) -> tuple[ET.Element, str]:
+        # DumpCommand waits for accessibility idle. Delete the old XML first so an
+        # active call timer causing a timeout can never reuse stale incoming nodes.
+        self.shell("rm", "-f", REMOTE_XML)
+        result = self.shell("uiautomator", "dump", "--compressed", REMOTE_XML, check=False, timeout=18)
+        if "ERROR" in result or "Exception" in result:
+            raise CheckFailure(f"UI hierarchy was not fresh: {result.strip()}", "automation")
+        xml = self.shell("cat", REMOTE_XML, check=False)
+        try:
+            start = xml.index("<?xml") if "<?xml" in xml else xml.index("<hierarchy")
+            xml = xml[start:].strip()
+            tree = ET.fromstring(xml)
+        except (ValueError, ET.ParseError) as error:
+            raise CheckFailure("uiautomator produced no fresh valid hierarchy", "automation") from error
+        return tree, xml
+
+    def wait_controls(self, *labels: str, timeout=45) -> tuple[ET.Element, str]:
+        def probe():
+            if not self.is_resumed(CALL):
+                return None
+            tree, xml = self.dump_ui()
+            return (tree, xml) if all(control(tree, label) is not None for label in labels) else None
+        return self.expect(f"visible, enabled app controls {labels}", probe, timeout=timeout)
+
+    def tap(self, label: str, timeout=45):
+        # Scroll only within a fresh, observed app scroll container. Never click an
+        # assumed screen coordinate or launch CallActivity to make a test pass.
+        for attempt in range(4):
+            tree, xml = self.expect("fresh call hierarchy", self.dump_ui, timeout=timeout, category="automation")
+            target = control(tree, label)
+            if target is not None:
+                rect = bounds(target)
+                self.output.joinpath(f"{self.stage}-before-{label.lower().replace(' ', '-')}.xml").write_text(xml)
+                self.shell("input", "tap", str((rect[0] + rect[2]) // 2), str((rect[1] + rect[3]) // 2))
+                return
+            if not self.is_resumed(CALL):
+                raise CheckFailure(f"Call screen lost visibility before tapping {label}")
+            scrolls = [node for node in tree.iter("node") if node.get("package") == PACKAGE and node.get("scrollable") == "true" and bounds(node)]
+            if not scrolls or attempt == 3:
+                break
+            left, top, right, bottom = max((bounds(node) for node in scrolls), key=lambda rect: (rect[2]-rect[0])*(rect[3]-rect[1]))
+            x = (left + right) // 2
+            self.shell("input", "swipe", str(x), str(top + (bottom-top)*4//5), str(x), str(top + (bottom-top)//3), "300")
+            time.sleep(0.5)
+        raise CheckFailure(f"No visible enabled clickable '{label}' control in the call screen")
+
+    def checkpoint(self, name: str, xml: str | None = None):
+        if not self.guard_passed:
+            return
+        for suffix, args in (
+            ("window-policy.txt", ("shell", "dumpsys", "window", "policy")),
+            ("activities.txt", ("shell", "dumpsys", "activity", "activities")),
+            ("power.txt", ("shell", "dumpsys", "power")),
+            ("gsm.txt", ("emu", "gsm", "list")),
+        ):
+            try:
+                self.output.joinpath(f"{name}-{suffix}").write_text(self.adb_command(*args, check=False), encoding="utf-8")
+            except CheckFailure as error:
+                self.output.joinpath(f"{name}-{suffix}.error").write_text(str(error))
+        try:
+            png = self.adb_command("exec-out", "screencap", "-p", binary=True)
+            if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise CheckFailure("screencap did not return PNG data", "automation")
+            self.output.joinpath(f"{name}.png").write_bytes(png)
+        except CheckFailure as error:
+            self.output.joinpath(f"{name}-screenshot.error").write_text(str(error))
+        if xml:
+            self.output.joinpath(f"{name}.xml").write_text(xml, encoding="utf-8")
+
+    def prepare(self):
+        if self.serial != "emulator-5554":
+            raise CheckFailure("Refusing mutations: this harness requires the disposable emulator-5554", "environment")
+        if self.shell("getprop", "ro.kernel.qemu").strip() != "1":
+            raise CheckFailure("Refusing mutations: ro.kernel.qemu is not 1", "environment")
+        self.guard_passed = True
+        self.observe("device", {name: self.shell("getprop", name).strip() for name in (
+            "ro.build.version.release", "ro.build.version.sdk", "ro.build.fingerprint", "ro.product.model")})
+        self.shell("logcat", "-c")
+        if "package:" not in self.shell("pm", "path", PACKAGE, check=False):
+            raise CheckFailure("Preview APK has not been installed", "environment")
+        self.shell("settings", "put", "system", "screen_off_timeout", "600000")
+        self.shell("settings", "put", "secure", "lock_screen_lock_after_timeout", "0")
+        self.shell("settings", "put", "secure", "lockscreen.power_button_instantly_locks", "1")
+        self.shell("input", "keyevent", "KEYCODE_WAKEUP")
+        self.shell("wm", "dismiss-keyguard", check=False)
+        self.emu("gsm", "voice", "home")
+        self.observe("virtual_modem", self.emu("gsm", "status"))
+        # Keep the simulated device away from the user's face; app proximity behavior
+        # should not blank the active-call UI while the test is inspecting controls.
+        self.emu("sensor", "set", "proximity", "5", check=False)
+        self.shell("cmd", "role", "add-role-holder", "--user", "0", "android.app.role.DIALER", PACKAGE)
+        self.expect("default phone role", lambda: PACKAGE in self.shell("cmd", "role", "get-role-holders", "--user", "0", "android.app.role.DIALER").split(), category="environment")
+        # The role can already grant restricted call-log permission. Capture redundant
+        # grant errors, but readiness is verified below through actual package state.
+        permissions = ("CALL_PHONE", "READ_PHONE_STATE", "READ_CONTACTS", "READ_CALL_LOG", "POST_NOTIFICATIONS")
+        for permission in permissions:
+            self.shell("pm", "grant", PACKAGE, "android.permission." + permission, check=False)
+        package = self.shell("dumpsys", "package", PACKAGE)
+        self.output.joinpath("package-permissions.txt").write_text(package)
+        for permission in ("CALL_PHONE", "READ_PHONE_STATE", "POST_NOTIFICATIONS"):
+            if not re.search(r"android\.permission\." + permission + r":\s*granted=true", package):
+                raise CheckFailure(f"Required permission {permission} is not granted on emulator", "environment")
+        self.shell("cmd", "appops", "set", PACKAGE, "USE_FULL_SCREEN_INTENT", "allow")
+        op = self.shell("cmd", "appops", "get", PACKAGE, "USE_FULL_SCREEN_INTENT")
+        if not re.search(r"USE_FULL_SCREEN_INTENT:\s*allow", op):
+            raise CheckFailure("Full-screen intent app-op is not allowed on emulator", "environment")
+        self.shell("am", "start", "-W", "-n", MAIN)
+        self.expect("main app activity", lambda: self.is_resumed(MAIN))
+        tree, xml = self.expect("main screen hierarchy", self.dump_ui, category="automation")
+        texts = {node.get("text") for node in tree.iter("node") if node.get("package") == PACKAGE}
+        if not {"Recents", "Contacts", "Keypad", "Settings"}.issubset(texts):
+            raise CheckFailure("Main app tabs were not visible after launch")
+        self.checkpoint("01-main", xml)
+        self.passed("app_launch_and_default_dialer_setup")
+        result = self.shell("locksettings", "set-pin", "--user", "0", TEST_PIN)
+        if "Pin set" not in result:
+            raise CheckFailure(f"Could not establish fresh emulator test PIN: {result}", "environment")
+        self.pin_set = True
+
+    def sleep_locked(self, name: str):
+        self.shell("input", "keyevent", "KEYCODE_SLEEP")
+        def locked():
+            state = self.keyguard()
+            power = self.shell("dumpsys", "power")
+            asleep = bool(re.search(r"\bmWakefulness=(?:Asleep|Dozing)\b", power))
+            return state if state.get("showing") == "true" and state.get("secure") == "true" and asleep else None
+        state = self.expect("secure keyguard showing with screen asleep", locked, category="environment")
+        self.observe(name, state)
+        self.checkpoint(name)
+
+    def incoming(self, number: str, name: str):
+        started = time.monotonic()
+        self.emu("gsm", "call", number)
+        self.expect("virtual modem incoming call", lambda: self.call_state(number), category="environment")
+        self.expect("CallActivity becoming visible from the incoming event", lambda: self.is_resumed(CALL))
+        tree, xml = self.wait_controls("Answer", "Decline")
+        # The correct caller and controls must belong to this app, not the preloaded
+        # dialer's UI. No direct activity launch is used for either incoming case.
+        observed_numbers = [re.sub(r"\D", "", node.get("text", "")) for node in tree.iter("node") if node.get("package") == PACKAGE]
+        if not any(value.endswith(number[-10:]) for value in observed_numbers):
+            raise CheckFailure(f"Incoming UI did not display the expected virtual caller {number}")
+        locked = self.keyguard()
+        if locked.get("showing") != "true" or locked.get("secure") != "true":
+            raise CheckFailure("Incoming call screen unexpectedly removed the secure keyguard")
+        power = self.shell("dumpsys", "power")
+        if not re.search(r"\bmWakefulness=Awake\b", power):
+            raise CheckFailure("Incoming call activity did not wake the emulator screen")
+        self.observe(name, {"number": number, "seconds_until_controls": round(time.monotonic()-started, 2), "keyguard": locked})
+        self.checkpoint(name, xml)
+
+    def run_cases(self):
+        self.stage = "locked-answer"
+        self.shell("input", "keyevent", "KEYCODE_HOME")
+        self.sleep_locked("02-before-locked-call")
+        self.incoming(NUMBERS[0], "03-locked-incoming")
+        self.passed("locked_incoming_wakes_screen_and_shows_correct_controls")
+        self.tap("Answer")
+        self.expect("Answer making the virtual call active", lambda: self.call_state(NUMBERS[0]) == "active")
+        self.checkpoint("04-answered-call")
+        self.passed("answer_button_connects_virtual_call")
+        self.tap("End call")
+        self.expect("End call disconnecting the virtual call", lambda: self.call_state(NUMBERS[0]) is None)
+        self.expect("call screen closing after hang-up", lambda: not self.is_resumed(CALL))
+        if self.keyguard().get("showing") != "true":
+            raise CheckFailure("Keyguard no longer showing after the locked call ended")
+        self.checkpoint("05-ended-call")
+        self.passed("end_call_button_disconnects_and_preserves_keyguard")
+
+        self.stage = "cold-decline"
+        self.shell("input", "keyevent", "KEYCODE_HOME")
+        def process_gone():
+            self.shell("am", "kill", PACKAGE)
+            return not self.shell("pidof", PACKAGE, check=False).strip()
+        self.expect("background process death without force-stop", process_gone, timeout=40, category="environment")
+        self.observe("cold_process", {"pid_before_incoming": None, "method": "am kill; never force-stop"})
+        self.sleep_locked("06-before-cold-call")
+        self.incoming(NUMBERS[1], "07-cold-incoming")
+        pid = self.shell("pidof", PACKAGE, check=False).strip()
+        if not pid:
+            raise CheckFailure("No app process exists after cold-start call presentation")
+        self.observe("cold_process_pid_after_incoming", pid)
+        self.passed("cold_background_incoming_restarts_app_and_shows_controls")
+        self.tap("Decline")
+        self.expect("Decline removing the virtual incoming call", lambda: self.call_state(NUMBERS[1]) is None)
+        self.expect("call screen closing after rejection", lambda: not self.is_resumed(CALL))
+        if self.keyguard().get("showing") != "true":
+            raise CheckFailure("Keyguard no longer showing after declining the locked call")
+        self.checkpoint("08-declined-call")
+        self.passed("decline_button_rejects_virtual_call_and_preserves_keyguard")
+        crash_log = self.shell("logcat", "-b", "crash", "-d", check=False)
+        self.output.joinpath("crash-buffer.txt").write_text(crash_log)
+        if re.search(r"Process:\s*" + re.escape(PACKAGE) + r"(?:,|\s|$)", crash_log):
+            raise CheckFailure("The app emitted an Android crash during the emulator scenarios")
+
+    def finish(self):
+        if self.guard_passed:
+            self.checkpoint("99-final")
+            for suffix, args in (
+                ("logcat.txt", ("logcat", "-d", "-v", "threadtime", "-t", "4000")),
+                ("telecom.txt", ("dumpsys", "telecom")),
+                ("notifications.txt", ("dumpsys", "notification", "--noredact")),
+                ("package-final.txt", ("dumpsys", "package", PACKAGE)),
+            ):
+                try:
+                    self.output.joinpath(suffix).write_text(self.shell(*args, check=False), encoding="utf-8")
+                except CheckFailure as error:
+                    self.output.joinpath(suffix + ".error").write_text(str(error))
+            cleanup_errors = []
+            for number in NUMBERS:
+                try:
+                    self.emu("gsm", "cancel", number, check=False)
+                except CheckFailure as error:
+                    cleanup_errors.append(str(error))
+            if self.pin_set:
+                try:
+                    self.shell("locksettings", "clear", "--old", TEST_PIN, "--user", "0")
+                except CheckFailure as error:
+                    cleanup_errors.append(str(error))
+            self.record["cleanup_errors"] = cleanup_errors
+        self.record["finished_at"] = utc_now()
+        self.output.joinpath("summary.json").write_text(json.dumps(self.record, indent=2) + "\n", encoding="utf-8")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--serial", default="emulator-5554")
+    parser.add_argument("--output", type=Path, default=Path("qa-results"))
+    parser.add_argument("--adb", default="adb")
+    args = parser.parse_args()
+    harness = Harness(args.serial, args.output, args.adb)
+    result = 1
+    try:
+        harness.prepare()
+        harness.run_cases()
+        harness.record["status"] = "passed"
+        result = 0
+    except CheckFailure as error:
+        harness.record.update(status="failed", failure_stage=harness.stage, failure_category=error.category, failure=str(error))
+        print(f"FAIL [{error.category}] {harness.stage}: {error}", file=sys.stderr, flush=True)
+    except Exception as error:
+        harness.record.update(status="failed", failure_stage=harness.stage, failure_category="automation", failure=str(error))
+        harness.output.joinpath("harness-exception.txt").write_text(traceback.format_exc())
+        print(f"FAIL [automation] {harness.stage}: {error}", file=sys.stderr, flush=True)
+    finally:
+        harness.finish()
+    print(json.dumps(harness.record, indent=2), flush=True)
+    return result
+
+
+if __name__ == "__main__":
+    sys.exit(main())

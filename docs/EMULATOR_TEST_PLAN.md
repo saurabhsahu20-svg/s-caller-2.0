@@ -1,0 +1,58 @@
+# Incoming-call checks on an Android emulator
+
+These checks exercise the installed APK through Android Telecom and the emulator's virtual modem. They address a gap left by compilation and the six pure call-selection tests: whether an incoming call actually produces a visible, actionable call screen.
+
+**This file is a test plan, not a pass report.** The workflow run, `qa-results/summary.json`, screenshots and diagnostic records establish what happened. Physical Motorola Edge 60 Pro acceptance remains separate in [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md).
+
+## Baseline
+
+| Item | Configuration |
+| --- | --- |
+| System | Android 17 / API 37.0, Google APIs, x86_64 |
+| SDK package | `system-images;android-37.0;google_apis;x86_64` |
+| Repository version checked | Revision 8, `x86_64-37.0_r08.zip`, 2,143,899,425 bytes, checked 27 November 2026 [1] |
+| Minimum emulator version | 37.2.11, required by this system-image package's metadata [1] |
+| Runner | GitHub-hosted Linux VM with KVM; not an unprivileged container [2][3] |
+| Rendering | `-gpu swiftshader`, with `-no-window -noaudio -no-snapshot -no-boot-anim` [4][5] |
+| APK | The CI-built `com.scaller.premium.preview` package |
+| Device selector | A specific `emulator-…` ADB serial; the harness also checks the emulator system property |
+
+The runner must have usable KVM, and `emulator -accel-check` should succeed before boot. Android documents x86_64 images for x86_64 hardware acceleration. `swiftshader_indirect` is deprecated; this setup uses the current `swiftshader` mode. [4]
+
+## Provisioning boundaries
+
+The harness operates only on the disposable emulator. It selects S Caller Premium as the default Phone app, grants the runtime permissions used by these cases, and enables full-screen notification access for the test. This establishes the expected precondition; it does not prove that a real user's setup is correct.
+
+Phone calls originate from the emulator's `gsm call` console command using fictional test numbers. `gsm list` provides the modem state and `gsm cancel` cleans up remaining simulated calls. Android routes these virtual telephony events through its normal telephony framework. The emulator does not provide real call audio. [6]
+
+Do not use an outbound Telecom call to a real number, call an emergency number, connect a real phone to the harness, manually launch the private call activity to satisfy a visibility assertion, or inject fake `CallController` state.
+
+## Required assertions
+
+| Case | Evidence needed for a pass |
+| --- | --- |
+| Install and launch | APK is installed, the normal launcher activity opens, and no application crash blocks setup. |
+| Role and permission preconditions | The system reports S Caller Premium as the default dialer; the needed effective permissions and full-screen access are recorded. |
+| Incoming call with screen asleep | The device is put to sleep first; a virtual incoming call causes the actual S Caller `CallActivity` to become visible without the test launching it. Answer and Decline are usable UI controls. |
+| Answer and end | Tapping the app's Answer control changes the corresponding virtual call to active; tapping End call removes it. A screen-only label change is insufficient. |
+| Cold background process | With no active call, put the app in the background and kill that background process. Verify that it is absent before generating the next incoming call. The system must recreate it and present the call. A force-stop is a different condition. |
+| Decline | Tapping the app's Decline control removes that exact virtual incoming call. |
+
+If a secure PIN is used, record that the keyguard is actually locked before the call and remains locked underneath the call screen. A screen-off observation by itself must not be reported as proof of secure-keyguard behavior. Record an unlocked heads-up-notification case separately if it is exercised; a posted notification alone does not prove that a banner was visually shown.
+
+## Evidence and failure handling
+
+The harness uses bounded waits and writes a JSON outcome, screenshots, UI hierarchies, relevant activity/notification/Telecom state, and logs to `qa-results/`. Capture the failure state before cleanup. A test setup failure, emulator boot failure or ADB timeout must fail or remain explicitly unverified; none can be recorded as an application pass.
+
+Keep virtual modem calls and any test lock credential cleanup in a finalizer. Retain emulator image/build identifiers with the result. Screenshots contain only the disposable emulator and synthetic test data.
+
+These tests do not establish carrier connectivity, emergency behavior, microphone or speaker audio quality, Bluetooth interoperability, real dual-SIM behavior, Motorola firmware behavior, or full device compatibility. They complement the physical-phone checklist.
+
+## Primary references
+
+1. [Google's Android emulator image repository metadata](https://dl.google.com/android/repository/sys-img/google_apis/sys-img2-4.xml)
+2. [GitHub-hosted runner specifications and Android acceleration](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+3. [GitHub's KVM configuration guidance](https://github.blog/changelog/2024-04-02-github-actions-hardware-accelerated-android-virtualization-now-available/)
+4. [Android emulator hardware and graphics acceleration](https://developer.android.com/studio/run/emulator-acceleration)
+5. [Android emulator command-line startup](https://developer.android.com/studio/run/emulator-commandline)
+6. [Android emulator console and telephony emulation](https://developer.android.com/studio/run/emulator-console)

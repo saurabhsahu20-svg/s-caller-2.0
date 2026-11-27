@@ -21,6 +21,12 @@ If a workflow is red, it did not produce a verified APK. Open the failed step in
 
 The workflow creates a debug-signed APK for personal testing. It does not publish a store release or use the old app's signing key. A fresh GitHub runner may use a different debug certificate; a later preview can require uninstalling the previous **Premium preview** first. This does not require uninstalling the old S Caller app. A production release needs an owner-controlled signing key stored outside the repository and completed device acceptance testing.
 
+### Runtime incoming-call checks
+
+After compilation, the workflow installs that run's exact APK in a clean Android 17 emulator. The call test exercises the real Android Telecom callbacks using virtual modem calls: locked-screen Answer/End Call, then incoming-call visibility and Decline after the app's background process is killed. It saves screenshots, UI hierarchies, system diagnostics and a machine-readable result in the **Android-17-call-smoke-evidence** artifact.
+
+These tests refuse physical devices and do not place real phone calls. Their result must be read from the workflow run; merely adding the test does not mean it passed. See [the emulator test plan](docs/EMULATOR_TEST_PLAN.md). Motorola device and carrier testing remains a separate acceptance gate.
+
 ## Implemented scope
 
 - Default Phone role request and a real `InCallService` bound by Android Telecom.
