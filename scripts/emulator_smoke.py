@@ -776,8 +776,16 @@ class Harness:
         self.checkpoint("12-multi-waiting", xml)
         self.passed("second_incoming_visible_while_first_call_stays_active")
 
-        if "hld" not in pair[self.call_ids[first]]["capabilities"].split():
-            reason = "The emulator's active call did not advertise the current HOLD capability; no unsafe answer was attempted."
+        # Telephony intentionally removes current HOLD when a waiting call adds
+        # a second top-level connection. A supported native hold-and-answer can
+        # still be offered by the app. Exercise the actual enabled action, then
+        # demand the same independent Telecom ON_HOLD/ACTIVE proof below.
+        action_tree, action_xml = self.wait_controls("Decline")
+        self.output.joinpath("12-waiting-actions.xml").write_text(action_xml)
+        if control(action_tree, "Hold & answer") is None:
+            if "hld" in pair[self.call_ids[first]]["capabilities"].split():
+                raise CheckFailure("Current call advertised HOLD but the app exposed no enabled Hold & answer control")
+            reason = "No enabled Hold & answer control was exposed, and the active call did not advertise current HOLD; no unsafe answer was attempted."
             self.not_exercised("answer_waiting_preserves_first_call", reason, pair)
             self.not_exercised("swap_two_live_calls", "Hold-and-answer prerequisite was unavailable.", pair)
             self.not_exercised("merge_two_calls_into_conference", "Hold-and-answer prerequisite was unavailable.", pair)

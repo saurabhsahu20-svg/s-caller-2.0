@@ -56,20 +56,25 @@ internal object MultiCallPolicy {
         if (target.answeringDropsForeground) {
             return blocked("Your phone reports that answering would end the current call. End it yourself before answering.")
         }
-        // Do not rely on Telecom's answer fallback: it can disconnect an existing call
-        // when there is no free hold slot. Only an actual current HOLD capability is safe.
-        if (!current.canHold) return blocked("The current call cannot be held. End it yourself before answering.")
+        // Telephony removes standalone HOLD when a second top-level call arrives.
+        // SUPPORT_HOLD is sufficient only for the exact same-account native pair below;
+        // other arrangements still require current HOLD to avoid a disconnect fallback.
+        if (!current.canHold && !canAnswerWithNativeHold(calls, targetId, current.id)) {
+            return blocked("The current call cannot be held. End it yourself before answering.")
+        }
         return CallPreparation.HoldFirst(current.id)
     }
 
     /** Telephony can intentionally defer a same-account waiting-call hold until Answer. */
     fun canAnswerWithNativeHold(calls: List<MultiCallFact>, incomingId: String, activeId: String): Boolean {
-        if (answer(calls, incomingId) != CallPreparation.HoldFirst(activeId)) return false
+        if (incomingId == activeId || unresolvedConference(calls)) return false
         val live = calls.filter { !it.hasParent && it.state !in endedStates }
         if (live.size != 2) return false
         val active = live.singleOrNull { it.id == activeId } ?: return false
         val incoming = live.singleOrNull { it.id == incomingId } ?: return false
-        return active.source != null && active.source == incoming.source
+        return active.state == CallStatus.ACTIVE && incoming.state == CallStatus.RINGING &&
+            !incoming.answeringDropsForeground && (active.canHold || active.supportsHold) &&
+            active.source != null && active.source == incoming.source
     }
 
     /** After Answer was issued, the protected caller may legitimately hang up. */
@@ -126,12 +131,14 @@ internal object MultiCallPolicy {
         if (activeId == heldId || unresolvedConference(calls)) return false
         val active = calls.singleOrNull { it.id == activeId && !it.hasParent } ?: return false
         val held = calls.singleOrNull { it.id == heldId && !it.hasParent } ?: return false
-        if (active.state != CallStatus.ACTIVE || held.state != CallStatus.HOLDING || !held.canHold) return false
+        if (active.state != CallStatus.ACTIVE || held.state != CallStatus.HOLDING) return false
         if (calls.any { !it.hasParent && it.id != activeId && it.id != heldId && it.state !in endedStates }) return false
         // Resume the exact held Call once; Telecom owns the atomic hold/switch sequence.
-        // Same-account SUPPORT_HOLD covers carriers that omit HOLD while a slot is occupied.
-        // Cross-account switching requires current HOLD instead of inferring OEM behavior.
-        return active.canHold || (active.supportsHold && active.source != null && active.source == held.source)
+        // Telephony may omit standalone HOLD on both roots while two calls exist.
+        // Only a full same-account pair can use SUPPORT_HOLD for this native swap.
+        if (active.canHold && held.canHold) return true
+        return active.source != null && active.source == held.source &&
+            (active.canHold || active.supportsHold) && (held.canHold || held.supportsHold)
     }
 
     fun conferenceSource(calls: List<MultiCallFact>, firstId: String, secondId: String): String? {

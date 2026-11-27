@@ -16,13 +16,24 @@ class MultiCallPolicyTest {
         assertEquals(CallPreparation.HoldFirst("first"), MultiCallPolicy.answer(calls, "waiting"))
     }
 
-    @Test fun twoSameAccountCallsUseNativeHoldAndAnswerOnlyWithCurrentHold() {
+    @Test fun twoSameAccountCallsUseNativeHoldAndAnswerWithCurrentHoldOrHoldSupport() {
         val incoming = ringing(source = "carrier")
         val calls = listOf(active(), incoming)
         assertTrue(MultiCallPolicy.canAnswerWithNativeHold(calls, "waiting", "first"))
         assertEquals(CallPreparation.HoldFirst("first"), MultiCallPolicy.answer(calls, "waiting"))
-        assertFalse(MultiCallPolicy.canAnswerWithNativeHold(listOf(active(hold = false), incoming), "waiting", "first"))
+        val waitingPair = listOf(active(hold = false), incoming)
+        assertTrue(MultiCallPolicy.canAnswerWithNativeHold(waitingPair, "waiting", "first"))
+        assertEquals(CallPreparation.HoldFirst("first"), MultiCallPolicy.answer(waitingPair, "waiting"))
         assertTrue(MultiCallPolicy.canAnswerWithNativeHold(calls + held("ended").copy(state = CallStatus.DISCONNECTED), "waiting", "first"))
+    }
+
+    @Test fun nativeWaitingAnswerStillRequiresTheActiveCallToSupportHolding() {
+        val current = active(hold = false).copy(supportsHold = false)
+        val calls = listOf(current, ringing(source = "carrier"))
+        assertFalse(MultiCallPolicy.canAnswerWithNativeHold(calls, "waiting", "first"))
+        assertTrue(MultiCallPolicy.answer(calls, "waiting") is CallPreparation.Blocked)
+        assertTrue(MultiCallPolicy.canAnswerWithNativeHold(
+            listOf(current.copy(canHold = true), ringing(source = "carrier")), "waiting", "first"))
     }
 
     @Test fun nativeAnswerNeverTreatsDifferentOrUnknownAccountsAsTheSameAccount() {
@@ -36,7 +47,38 @@ class MultiCallPolicyTest {
         )) {
             assertFalse(MultiCallPolicy.canAnswerWithNativeHold(calls, "waiting", "first"))
             assertEquals(CallPreparation.HoldFirst("first"), MultiCallPolicy.answer(calls, "waiting"))
+            val withoutCurrentHold = calls.map { if (it.id == "first") it.copy(canHold = false) else it }
+            assertFalse(MultiCallPolicy.canAnswerWithNativeHold(withoutCurrentHold, "waiting", "first"))
+            assertTrue(MultiCallPolicy.answer(withoutCurrentHold, "waiting") is CallPreparation.Blocked)
         }
+    }
+
+    @Test fun supportHoldCannotFreeAnOccupiedSlotByDroppingAThirdCall() {
+        val pair = listOf(active(hold = false), ringing(source = "carrier"))
+        for (third in listOf(held("third"), ringing("third"), active("third"),
+            active("third").copy(state = CallStatus.CONNECTING))) {
+            assertFalse(MultiCallPolicy.canAnswerWithNativeHold(pair + third, "waiting", "first"))
+            assertTrue(MultiCallPolicy.answer(pair + third, "waiting") is CallPreparation.Blocked)
+        }
+    }
+
+    @Test fun supportHoldNativeAnswerRequiresExactStatesAndTopLevelMembership() {
+        val current = active(hold = false)
+        val incoming = ringing(source = "carrier")
+        for (state in CallStatus.entries.filter { it != CallStatus.RINGING }) {
+            assertFalse(MultiCallPolicy.canAnswerWithNativeHold(
+                listOf(current, incoming.copy(state = state)), "waiting", "first"))
+        }
+        for (state in CallStatus.entries.filter { it != CallStatus.ACTIVE }) {
+            assertFalse(MultiCallPolicy.canAnswerWithNativeHold(
+                listOf(current.copy(state = state), incoming), "waiting", "first"))
+        }
+        assertFalse(MultiCallPolicy.canAnswerWithNativeHold(
+            listOf(current.copy(hasParent = true, parentId = "conference"), incoming), "waiting", "first"))
+        assertFalse(MultiCallPolicy.canAnswerWithNativeHold(
+            listOf(current, incoming.copy(hasParent = true, parentId = "conference")), "waiting", "first"))
+        assertFalse(MultiCallPolicy.canAnswerWithNativeHold(
+            listOf(current, incoming, active("unresolved-child").copy(hasParent = true)), "waiting", "first"))
     }
 
     @Test fun thirdLiveCallPreventsNativeAnswerEvenWhenAccountsMatch() {
@@ -58,9 +100,11 @@ class MultiCallPolicyTest {
 
     @Test fun answeringDropsForegroundWarningOverridesAnAdvertisedHoldCapability() {
         val incoming = ringing(source = "carrier").copy(answeringDropsForeground = true)
-        val calls = listOf(active(), incoming)
-        assertTrue(MultiCallPolicy.answer(calls, "waiting") is CallPreparation.Blocked)
-        assertFalse(MultiCallPolicy.canAnswerWithNativeHold(calls, "waiting", "first"))
+        for (hold in listOf(true, false)) {
+            val calls = listOf(active(hold = hold), incoming)
+            assertTrue(MultiCallPolicy.answer(calls, "waiting") is CallPreparation.Blocked)
+            assertFalse(MultiCallPolicy.canAnswerWithNativeHold(calls, "waiting", "first"))
+        }
         assertEquals(CallPreparation.Ready, MultiCallPolicy.answer(listOf(incoming), "waiting"))
     }
 
@@ -168,7 +212,7 @@ class MultiCallPolicyTest {
         assertFalse(MultiCallPolicy.canSwap(calls, "second", "first"))
         assertFalse(MultiCallPolicy.canSwap(calls, "first", "first"))
         assertFalse(MultiCallPolicy.canSwap(calls, "first", "removed"))
-        assertFalse(MultiCallPolicy.canSwap(listOf(active(), held(resume = false)), "first", "second"))
+        assertFalse(MultiCallPolicy.canSwap(listOf(active(), held(resume = false).copy(supportsHold = false)), "first", "second"))
     }
 
     @Test fun sameAccountSwapSupportsOccupiedHoldSlotWithoutOpeningCrossAccountFallback() {
@@ -177,6 +221,28 @@ class MultiCallPolicyTest {
         assertFalse(MultiCallPolicy.canSwap(listOf(active(hold = false, source = "other"), held()), "first", "second"))
         assertFalse(MultiCallPolicy.canSwap(listOf(active(hold = false, source = null), held(source = null)), "first", "second"))
         assertFalse(MultiCallPolicy.canSwap(listOf(active(hold = false).copy(supportsHold = false), held()), "first", "second"))
+    }
+
+    @Test fun nativeSwapSupportsHoldCapabilitySuppressedOnEitherOrBothSameAccountCalls() {
+        assertTrue(MultiCallPolicy.canSwap(listOf(active(), held(resume = false)), "first", "second"))
+        assertTrue(MultiCallPolicy.canSwap(listOf(active(hold = false), held(resume = false)), "first", "second"))
+        assertFalse(MultiCallPolicy.canSwap(listOf(active(hold = false).copy(supportsHold = false),
+            held(resume = false)), "first", "second"))
+        assertFalse(MultiCallPolicy.canSwap(listOf(active(hold = false),
+            held(resume = false).copy(supportsHold = false)), "first", "second"))
+    }
+
+    @Test fun heldSupportHoldNeverEnablesCrossAccountOrThirdCallSwap() {
+        val current = active(source = "telephony:UserHandle{0}:SIM-1")
+        for (source in listOf(null, "telephony:UserHandle{0}:SIM-2")) {
+            assertFalse(MultiCallPolicy.canSwap(listOf(current, held(resume = false, source = source)), "first", "second"))
+        }
+        assertFalse(MultiCallPolicy.canSwap(listOf(active(hold = false, source = null),
+            held(resume = false, source = null)), "first", "second"))
+        val pair = listOf(active(hold = false), held(resume = false))
+        for (third in listOf(ringing(), held("third"), active("third"))) {
+            assertFalse(MultiCallPolicy.canSwap(pair + third, "first", "second"))
+        }
     }
 
     @Test fun thirdIncomingOrLiveCallPreventsAmbiguousSwap() {

@@ -367,10 +367,6 @@ object CallController {
         if (!operationAvailable() || entry.call.parent != null) return@onMain
         val facts = callFacts()
         val fact = facts.first { it.id == id }
-        if (!fact.canHold) {
-            message("This call does not support Hold.")
-            return@onMain
-        }
         if (!held && fact.state == CallStatus.HOLDING) {
             val active = facts.filter { !it.hasParent && it.state == CallStatus.ACTIVE }
             if (active.size == 1) {
@@ -382,6 +378,12 @@ object CallController {
                 message("Another call is changing state. Please try again.")
                 return@onMain
             }
+        }
+        // Resuming an exact active/held pair is a capability-checked native swap above.
+        // A standalone Hold or Resume still requires the current HOLD capability.
+        if (!fact.canHold) {
+            message("This call does not support Hold.")
+            return@onMain
         }
         val expected = if (held) CallStatus.HOLDING else CallStatus.ACTIVE
         val required = if (held) CallStatus.ACTIVE else CallStatus.HOLDING
