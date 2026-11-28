@@ -451,7 +451,7 @@ private fun CallerPortrait(call: CallInfo, compact: Boolean = false) {
 private fun callDescription(call: CallInfo): String {
     val now by produceState(System.currentTimeMillis(), call.id, call.state) { while (call.state == CallStatus.ACTIVE || call.state == CallStatus.HOLDING) { value = System.currentTimeMillis(); delay(1000) } }
     return when (call.state) {
-        CallStatus.RINGING -> "Tap Answer to connect"
+        CallStatus.RINGING -> "Slide right to answer"
         CallStatus.DIALING -> "Dialing…"
         CallStatus.CONNECTING -> "Connecting…"
         CallStatus.ACTIVE, CallStatus.HOLDING -> {
