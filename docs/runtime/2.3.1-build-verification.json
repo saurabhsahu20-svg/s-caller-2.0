@@ -1,0 +1,71 @@
+{
+  "source_commit": "c19f872b9be3603329dd05f0305713d887826831",
+  "workflow_run": 46091445006,
+  "build_job": 140813049011,
+  "build_job_conclusion": "success",
+  "unit_test_summary": {
+    "tests": 80,
+    "failures": 0,
+    "skipped": 0
+  },
+  "policy_test_summary": {
+    "tests": 34,
+    "failures": 0,
+    "skipped": 0
+  },
+  "lint_issues": {
+    "Fatal": 0,
+    "Error": 0,
+    "Warning": 23
+  },
+  "apk_identity": {
+    "ci_sha256": "018bafcd2397f6bc423225dae45e840a2dbdbbb08d200c1e8e4a3f48e1aa837b",
+    "filename": "S-Caller-Premium-2.3.1-preview.apk",
+    "size_bytes": 11280064,
+    "sha256": "4855951e379a699306d7c76e0a91fccd3a81d582df01739a22172949205163a8",
+    "certificate_sha256": "bb734212d7dc70253bc443a460969797cd987938287fbb14ada19d5f2471a92f",
+    "signature_schemes": [
+      "v2",
+      "v3"
+    ],
+    "package": "com.scaller.premium.preview",
+    "version_name": "2.3.1-preview",
+    "version_code": 20301,
+    "min_sdk": 26,
+    "target_sdk": 37,
+    "byte_identical_non_meta_inf_entries": 70,
+    "icon_packaged_entry": "res/drawable-nodpi-v4/s_caller_icon_foreground.jpg",
+    "icon_sha256": "df423e57ca45dbe9cae3e1c7921405634e1bc2350f6dd2553c6d87ad7726d0b1",
+    "icon_matches_original_upload_bytes": true
+  },
+  "artifacts": {
+    "apk": {
+      "id": 15241491406,
+      "zip_sha256": "f2defc0051bd216106bea69432f87e726adfc00ac3d1e4b2dee7a766f951ce08"
+    },
+    "verification_reports": {
+      "id": 15241336862,
+      "zip_sha256": "4b7ce5ff06ea00183f8915a139f61747d0bb695d2593784802e4c1772c231686"
+    },
+    "android8": {
+      "id": 15242055904,
+      "zip_sha256": "bb7c7f4f77aad91e384c788b66465db909d374009fb85fc1c77cf0f6feafa3dc"
+    },
+    "android17": {
+      "id": 15242156222,
+      "zip_sha256": "53373617218c6e6e20b28eb86b0708673745a1800ed3e94f3fb002ba42de69d6"
+    }
+  },
+  "scope": "Owner-selected icon patch: exact uploaded JPEG, adaptive launcher inset, fitted header and version 2.3.1. Runtime outcomes recorded separately.",
+  "workflow_conclusion": "success",
+  "android8_job": 140813650368,
+  "android17_job": 140813650402,
+  "python_parser_transport_tests": 13,
+  "runtime_summary": {
+    "tests": 12,
+    "passed": 12,
+    "failed": 0,
+    "not_exercised": 0,
+    "cleanup_errors": []
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "status": "passed",
+  "started_at": "2026-11-28T01:11:39.770377+00:00",
+  "runner": "com.scaller.premium.preview.test/androidx.test.runner.AndroidJUnitRunner",
+  "serial": "emulator-5554",
+  "android_sdk": "37",
+  "scope": "Gestures, navigation, preferences, installed icon, history selection, multi-call control callbacks and intercepted composer/editor intents; no real calls or messages are sent",
+  "tests": 24,
+  "passed_status_records": 24,
+  "shell_exit_code": 0,
+  "fresh_previews": [
+    "feature-app-icon.png",
+    "feature-contact-card.png",
+    "feature-main-favorites.png",
+    "feature-settings.png",
+    "feature-keypad-left.png",
+    "feature-keypad-right.png"
+  ],
+  "finished_at": "2026-11-28T01:13:40.111645+00:00"
+}
