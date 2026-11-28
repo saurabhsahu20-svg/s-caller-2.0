@@ -1,0 +1,140 @@
+{
+  "source_commit": "aba0a3f9a743cc60bac2448641594798781830e6",
+  "workflow_run": 46155269644,
+  "workflow_conclusion": "success",
+  "jobs": [
+    {
+      "id": 141010434207,
+      "name": "Compile, test, lint and package",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141010867668,
+      "name": "Android 8 minimum-version feature tests",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141010867693,
+      "name": "Android 17 feature and incoming call tests",
+      "status": "completed",
+      "conclusion": "success"
+    }
+  ],
+  "unit_test_summary": {
+    "tests": 117,
+    "failures": 0,
+    "skipped": 0
+  },
+  "focused_unit_summaries": {
+    "com.scaller.premium.data.CallHistoryGroupTest": {
+      "tests": 8,
+      "failures": 0,
+      "skipped": 0
+    },
+    "com.scaller.premium.data.DialerSearchTest": {
+      "tests": 10,
+      "failures": 0,
+      "skipped": 0
+    },
+    "com.scaller.premium.telecom.OutgoingNumberTest": {
+      "tests": 7,
+      "failures": 0,
+      "skipped": 0
+    },
+    "com.scaller.premium.telecom.OutgoingDispatchGuardTest": {
+      "tests": 10,
+      "failures": 0,
+      "skipped": 0
+    },
+    "com.scaller.premium.telecom.MultiCallPolicyTest": {
+      "tests": 34,
+      "failures": 0,
+      "skipped": 0
+    }
+  },
+  "lint_issues": {
+    "Fatal": 0,
+    "Error": 0,
+    "Warning": 23
+  },
+  "android_feature_tests": {
+    "26": 44,
+    "37": 44
+  },
+  "runtime_summary": {
+    "tests": 13,
+    "passed": 13,
+    "failed": 0,
+    "not_exercised": 0,
+    "cleanup_errors": []
+  },
+  "python_parser_transport_tests": 17,
+  "apk_identity": {
+    "ci_sha256": "900db667f20ca93de0caffe80abcefe48c47e403c81b8dc5e0e9f71c90e90f2c",
+    "filename": "S-Caller-Premium-2.5.0-preview.apk",
+    "size_bytes": 11411136,
+    "sha256": "46e30ac848f595b284aa31125498eee42bafeaabda9f3ac5625d112609d36a71",
+    "certificate_sha256": "bb734212d7dc70253bc443a460969797cd987938287fbb14ada19d5f2471a92f",
+    "signature_schemes": [
+      "v2",
+      "v3"
+    ],
+    "package": "com.scaller.premium.preview",
+    "version_name": "2.5.0-preview",
+    "version_code": 20500,
+    "min_sdk": 26,
+    "target_sdk": 37,
+    "byte_identical_non_meta_inf_entries": 70,
+    "icon_packaged_entry": "res/drawable-nodpi-v4/s_caller_icon_foreground.jpg",
+    "icon_sha256": "df423e57ca45dbe9cae3e1c7921405634e1bc2350f6dd2553c6d87ad7726d0b1",
+    "icon_matches_original_upload_bytes": true
+  },
+  "artifacts": {
+    "S-Caller-Premium-APK": {
+      "id": 15267915028,
+      "zip_sha256": "d80ed82d0007bd473409c4fcc493772c7c0b99ef7175e5961b80559a75c09272"
+    },
+    "verification-reports": {
+      "id": 15267566230,
+      "zip_sha256": "19a7652d1630978002e574891ddec3d6aa51fab78e961b93b8f22542ffdc264d"
+    },
+    "Android-8-compatibility-evidence": {
+      "id": 15267169846,
+      "zip_sha256": "dc86221127cedbf717bf3cdb41d37361761a03c6d16bae9168ad116f62a00241"
+    },
+    "Android-17-call-smoke-evidence": {
+      "id": 15266809389,
+      "zip_sha256": "abf62f6ac5a0de8ce28451f2ff9e2a074f192566f54f28eaaa91020dc7efe0f2"
+    }
+  },
+  "scope": "Direct exact-number dialing, live name/number search, stationary keypad matches, raw-address validation, grouped call history, frozen-scope group/individual deletion, safe dial-intent recreation and request generations.",
+  "prior_failed_runs": [
+    46154100135
+  ],
+  "initial_failed_observation": {
+    "run": 46154100135,
+    "source_commit": "7c7b8923ce88bc9a53c4417822d8bb6bc223a861",
+    "api26": {
+      "tests": 44,
+      "passed": 42,
+      "failures": 2,
+      "artifact_id": 15266982137,
+      "artifact_sha256": "b86a459cf01f6cc694cd2f44060814cfe8c19a876f10bf3e1aec34e3ab28bdef"
+    },
+    "api37": {
+      "tests": 44,
+      "passed": 42,
+      "failures": 2,
+      "artifact_id": 15267481509,
+      "artifact_sha256": "c05ec76229693e1be1dc365b38bf9ab5522623b51ac3f206f2a7f8ed3d8eb88b"
+    },
+    "failures": [
+      "Group-flow physical More click did not expose Delete group after individual deletion; frozen-group behavior not reached.",
+      "Replacement ACTION_DIAL and no-call assertions completed, but ActivityScenario.close lost lifecycle tracking after Activity.setIntent changed data."
+    ],
+    "telecom_gates_exercised": 0,
+    "followup": "Test waits for success Snackbar to appear/disappear before physical More taps; ActivityScenario teardown restores its initial launch metadata after number/no-call assertions; API28+ confirmation capture targets the asserted dialog node."
+  }
+}
