@@ -29,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -345,7 +344,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                     } else {
                         Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))) {
                             Image(painterResource(R.drawable.s_caller_icon_foreground), contentDescription = null,
-                                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.3f; scaleY = 1.3f }, contentScale = ContentScale.Crop)
+                                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                         }
                         Spacer(Modifier.width(10.dp))
                         Text("S Caller", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))

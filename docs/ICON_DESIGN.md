@@ -1,26 +1,24 @@
-# Emerald glass launcher icon
+# Owner-selected framed icon — 2.3.1
 
-The owner supplied a green phone-and-radio-waves reference and requested a professional futuristic app icon. The final color artwork was created with the built-in Imagegen tool, using that reference. The existing app name remains S Caller Premium.
+The owner selected a new 1254 × 1254 green/gold framed phone image. This update uses that exact JPEG, including the frame, highlights and background. It is not a regenerated variation.
 
 ## Integrated assets
 
-- Color master: `app/src/main/res/drawable-nodpi/s_caller_icon_foreground.png`, 1254 × 1254 pixels. The generated PNG is copied without pixel edits.
-- Bitmap wrapper: `drawable/ic_launcher_foreground.xml`.
-- Normal and round adaptive icons: the existing API-26 resources, plus API-33 variants with a dedicated monochrome layer.
-- Monochrome: `drawable/ic_launcher_monochrome.xml`, a native vector adaptation of the handset and three signal arcs for supported themed launchers.
-- Background color: `#010402`.
+- Color asset: `app/src/main/res/drawable-nodpi/s_caller_icon_foreground.jpg`.
+- Source and packaged resource SHA-256: `df423e57ca45dbe9cae3e1c7921405634e1bc2350f6dd2553c6d87ad7726d0b1`.
+- Source size: 106,486 bytes; RGB JPEG; 1254 × 1254 pixels.
+- Launcher foreground: `drawable/ic_launcher_foreground.xml`, with 19% inset on each side around the bitmap. The image file is copied byte for byte; scaling is performed by Android drawable layout.
+- Header: the full image is fitted into its square container; the previous 1.3× zoom is removed.
+- Normal and round adaptive launcher resources resolve the same image. Supported themed launchers use the existing monochrome handset-and-waves vector, which follows the launcher's chosen color.
 
-The square artwork has a full-bleed dark background and no baked outer icon frame. Android supplies the launcher mask. Its essential bright artwork fits within a measured radius of 30.77 dp when mapped to a 108 dp adaptive layer; Android's guaranteed safe circle has a radius of 33 dp. The brightness measurement is a packing check, not a substitute for reviewing the actual rendered icon. The monochrome layer uses a transparent vector rather than the opaque PNG.
+## Adaptive-mask fit
 
-The notification status icon remains an independent small white phone symbol. App notification icons have a different presentation contract from launcher art.
+The inset leaves 62% of the foreground width for the image. Read-only pixel measurement maps the bright artwork (any RGB channel at least 96) to a maximum radius of 32.854 dp within a 108 dp adaptive foreground. That fits the 33 dp guaranteed safe circle. Low glow at threshold 64 reaches 34.283 dp, so this is a bright-art packing check rather than a guarantee that every background/glow pixel survives every launcher mask or animation. The installed icon still requires visual review.
 
-## Final generation prompt
+Fractional `InsetDrawable` support begins at API 26, matching the app's Android 8 minimum. Actual build and installed-resource results are recorded in [BUILD_STATUS.md](BUILD_STATUS.md).
 
-> Use case: style-transfer / logo-brand. Asset type: one final square Android launcher icon artwork for S Caller Premium, not a mockup or presentation. Use the attached low-resolution green phone icon as the design reference and redesign it into a polished futuristic premium icon. Preserve its unmistakable diagonal curved telephone handset and three clean wireless signal arcs at upper right, emerald/lime green identity, sculpted glass depth, and a very restrained warm golden glint near the lower right. Replace the blurry reddish outer background with a seamless very dark obsidian-emerald background extending to all four square edges. Make the handset bold, beautiful and instantly readable at tiny launcher size: precise beveled emerald glass, mint-white reflective highlights, deep controlled shadows, elegant restrained green glow, clean intentional geometry. Slightly dimensional front-facing presentation, not a tilted app tile. The handset plus three signal arcs should form one cohesive centered emblem, with ALL essential bright parts contained within the central 58 percent of the square canvas; leave generous dark negative space around it for Android adaptive masking. Background can have extremely subtle green illumination but no detailed scenery. Professional high-end industrial design, crisp contours, calm contrast, no messy electric effects. A single finished 1:1 square image, ideally 1024x1024 or higher. Do not draw a separate rounded-square frame or border: Android will supply the icon mask. No text, no letters, no label, no watermark, no phone device mockup, no contact screenshot, no collage, no surrounding UI, no checkerboard, no WhatsApp chat-bubble outline.
+## References and previous artwork
 
-## Android references
-
-- [Adaptive icon design and safe zones](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive)
-- [AdaptiveIconDrawable](https://developer.android.com/reference/android/graphics/drawable/AdaptiveIconDrawable)
-
-Version-specific build and rendering results are recorded in [BUILD_STATUS.md](BUILD_STATUS.md).
+- [Android adaptive icon design](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive)
+- [InsetDrawable fractional insets](https://developer.android.com/reference/android/graphics/drawable/InsetDrawable)
+- [Previous 2.3.0 artwork and generation prompt](ICON_DESIGN_2.3.0.md)
