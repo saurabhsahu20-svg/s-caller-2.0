@@ -154,6 +154,16 @@ Use willing test contacts and ordinary non-emergency numbers. Record actual outc
 
 Repeat relevant compatibility cases on each target manufacturer's Android build. Android 8 and 17 emulator results alone do not establish every intervening version or every physical phone.
 
+## Settings and full-screen contact photos in 2.8
+
+| ID | Action | Expected result |
+| --- | --- | --- |
+| P28-1 | Open Recents, then Settings and expand Finish call setup / Call setup complete. | No setup banner appears in Recents. All five calling-access actions remain available in Settings and returning refreshes their actual state. |
+| P28-2 | Use a willing saved test contact with a high-resolution photo for an incoming locked-screen call, then an outgoing call. | The correct photo fills the call background; name, number, SIM label, incoming slider and active controls remain readable and usable. |
+| P28-3 | Test a bright portrait, a landscape photo and a contact without a photo, including large fonts and a small display. | Photos crop predictably, controls remain reachable, and missing photos have a clear fallback. The stored photo is unchanged. |
+| P28-4 | Receive a second call from a different saved contact, answer/hold, swap, and merge where the carrier supports it. | The visible photo follows the primary caller. A delayed previous image does not replace it; a conference uses a group fallback. |
+| P28-5 | Change a contact photo between calls, then test a deleted/unavailable photo or denied Contacts access. | The next call uses the current available photo or a readable fallback. Image loading never blocks call actions. |
+
 ## Presentation, privacy, and robustness
 
 - Test 200% font scale, large display size, portrait and landscape. Caller details and call controls remain accessible and do not overlap system navigation.

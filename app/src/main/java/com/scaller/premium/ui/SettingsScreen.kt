@@ -11,11 +11,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.scaller.premium.BuildConfig
@@ -56,15 +64,7 @@ fun SettingsScreen(
         Text("Your phone. Your way.", style = MaterialTheme.typography.headlineLarge)
         Text("Appearance, shortcuts and calling access.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(2.dp))
-        Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-            Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                SIcon(if (access.ready) Symbol.CHECK else Symbol.SHIELD, Modifier.size(28.dp), MaterialTheme.colorScheme.onPrimaryContainer)
-                Column(Modifier.padding(start = 14.dp)) {
-                    Text(if (access.ready) "Call setup complete" else "Let's get calls ready", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text(if (access.ready) "Make a test call to check your lock screen." else "Review Calling access below.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                }
-            }
-        }
+        CallSetupSettings(access, onRole, onNotifications, onIncomingChannel, onFullScreen, onCallPermission)
 
         SectionLabel("CALLING SIM")
         CallingSimSettingsCard(settings.callingSim, accounts, phoneStatePermission, onChooseCallingSim, onPhoneStatePermission)
@@ -93,7 +93,7 @@ fun SettingsScreen(
             Symbol.VOLUME, "Announce saved caller names",
             when {
                 !audio.textToSpeechEngineAvailable -> "Install a text-to-speech engine and an offline voice in your phone's settings."
-                !access.contacts -> "Allow Contacts under Calling access to announce saved names."
+                !access.contacts -> "Allow Contacts in Settings to announce saved names."
                 else -> "Saved names with an offline voice for your phone's language. Android may block speech during SIM ringing. Silent during DND or another call."
             },
             settings.announceSavedName, { preferences.announceSavedName = it },
@@ -138,12 +138,7 @@ fun SettingsScreen(
         }
         SettingRow(Symbol.GROUP, "Call waiting & carrier settings", "Manage call waiting in your phone's calling settings", null, onCarrierSettings)
 
-        SectionLabel("CALLING ACCESS")
-        SettingRow(Symbol.PHONE, "Default phone app", "Receives and controls your calls", access.defaultPhone, onRole)
-        SettingRow(Symbol.BELL, "Call notifications", "Incoming and ongoing call alerts", access.notifications, onNotifications)
-        SettingRow(Symbol.BELL, "Incoming call alerts", "High-priority alerts and pop on screen", access.incomingChannel, onIncomingChannel)
-        SettingRow(Symbol.LOCK, "Full-screen incoming calls", "Allow the call screen on the lock screen", access.fullScreen, onFullScreen)
-        SettingRow(Symbol.SIM, "Calling permission", "Place calls using your SIM", access.calling, onCallPermission)
+        SectionLabel("PERMISSIONS & PHONE SETTINGS")
         SettingRow(Symbol.CONTACTS, "Contacts", "Saved names, photos and Favorites", access.contacts, onContacts)
         SettingRow(Symbol.RECENTS, "Call history", "Recent, missed and outgoing calls", access.history, onHistory)
         SettingRow(Symbol.RECENTS, "Call history changes", "Allow deleting call entries after confirmation", access.historyWrite, onHistoryChanges)
@@ -173,6 +168,45 @@ fun SettingsScreen(
         }
         Text("Social shortcuts open the matching app or its official page. Telegram lookup depends on the person's privacy settings.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("S Caller Premium · ${BuildConfig.VERSION_NAME}\nNo account required.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 20.dp))
+    }
+}
+
+/** Call-readiness controls live together in Settings, away from the call list. */
+@Composable
+private fun CallSetupSettings(
+    access: DeviceAccess,
+    onRole: () -> Unit,
+    onNotifications: () -> Unit,
+    onIncomingChannel: () -> Unit,
+    onFullScreen: () -> Unit,
+    onCallPermission: () -> Unit,
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+            Modifier.fillMaxWidth().testTag("settings-call-setup")
+                .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+                .clickable(role = Role.Button, onClickLabel = if (expanded) "Hide calling access" else "Review calling access") { expanded = !expanded },
+            shape = RoundedCornerShape(22.dp), color = colors.primaryContainer,
+        ) {
+            Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                SIcon(if (access.ready) Symbol.CHECK else Symbol.SHIELD, Modifier.size(28.dp), colors.onPrimaryContainer)
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                    Text(if (access.ready) "Call setup complete" else "Finish call setup", style = MaterialTheme.typography.titleMedium, color = colors.onPrimaryContainer)
+                    Text("Review incoming call alerts", style = MaterialTheme.typography.bodyMedium, color = colors.onPrimaryContainer)
+                }
+                SIcon(Symbol.CHEVRON, Modifier.size(22.dp).rotate(if (expanded) 90f else 0f), colors.onPrimaryContainer)
+            }
+        }
+        if (expanded) {
+            SectionLabel("CALLING ACCESS")
+            SettingRow(Symbol.PHONE, "Default phone app", "Receives and controls your calls", access.defaultPhone, onRole)
+            SettingRow(Symbol.BELL, "Call notifications", "Incoming and ongoing call alerts", access.notifications, onNotifications)
+            SettingRow(Symbol.BELL, "Incoming call alerts", "High-priority alerts and pop on screen", access.incomingChannel, onIncomingChannel)
+            SettingRow(Symbol.LOCK, "Full-screen incoming calls", "Allow the call screen on the lock screen", access.fullScreen, onFullScreen)
+            SettingRow(Symbol.SIM, "Calling permission", "Place calls using your SIM", access.calling, onCallPermission)
+        }
     }
 }
 

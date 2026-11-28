@@ -21,6 +21,9 @@ RUNNER = "com.scaller.premium.preview.test/androidx.test.runner.AndroidJUnitRunn
 PREVIEWS = (
     "feature-app-icon.png", "feature-speed-dial.png", "feature-keypad-number-actions.png", "feature-keypad-speed-dial.png",
     "feature-contact-card.png", "feature-main-favorites.png", "feature-settings.png",
+    "feature-recents-clean.png", "feature-settings-call-setup.png",
+    "feature-call-photo-incoming.png", "feature-call-photo-outgoing.png",
+    "feature-call-photo-compact.png", "feature-call-photo-fallback.png",
     "feature-keypad-left.png", "feature-keypad-right.png",
     "feature-keypad-stable-matches.png", "feature-keypad-compact.png",
     "feature-history-delete-confirmation.png",
@@ -52,7 +55,7 @@ def main() -> int:
         "runner": RUNNER,
         "serial": SERIAL,
         "android_sdk": shell("getprop", "ro.build.version.sdk"),
-        "scope": "Gestures, navigation, preferences, installed icon, history selection, exact-ID deletion of synthetic call-log fixtures, multi-call control callbacks and intercepted composer/editor intents; no real calls or messages are sent",
+        "scope": "Gestures, navigation, preferences, local call-photo decoding/presentation, installed icon, history selection, exact-ID deletion of synthetic call-log fixtures, multi-call control callbacks and intercepted composer/editor intents; no real calls or messages are sent",
     }
     output = ""
     previews_cleared = False

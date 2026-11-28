@@ -849,10 +849,6 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                                     else -> "Contacts"
                                 }, style = MaterialTheme.typography.headlineMedium)
                                 Text(countLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp, bottom = 12.dp))
-                                if (!access.ready) {
-                                    SetupBanner(access, ::showSettings)
-                                    Spacer(Modifier.height(10.dp))
-                                }
                                 OutlinedCard(onClick = ::openSearch, shape = RoundedCornerShape(16.dp),
                                     modifier = Modifier.fillMaxWidth().testTag("open-contact-search")) {
                                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -930,20 +926,6 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun SetupBanner(access: DeviceAccess, onClick: () -> Unit) {
-    Surface(Modifier.fillMaxWidth().clickable(onClick = onClick), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            SIcon(Symbol.SHIELD, Modifier.size(22.dp), color = MaterialTheme.colorScheme.onPrimaryContainer)
-            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                Text(if (!access.defaultPhone) "Set up calling" else "Finish call setup", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                Text(if (!access.defaultPhone) "Choose S Caller as your phone app" else "Review incoming call alerts", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
-            SIcon(Symbol.CHEVRON, color = MaterialTheme.colorScheme.onPrimaryContainer)
         }
     }
 }

@@ -2,7 +2,7 @@
 
 A native Android phone app with AMOLED emerald, midnight blue, light and system appearances. Incoming calls use Android Telecom and the platform's call-notification path.
 
-**Version:** 2.7.0 preview · **Android:** 8.0+ (API 26) · **Target SDK:** Android 17 / API 37 · **Package for testing:** `com.scaller.premium.preview`.
+**Version:** 2.8.0 preview · **Android:** 8.0+ (API 26) · **Target SDK:** Android 17 / API 37 · **Package for testing:** `com.scaller.premium.preview`.
 
 This is a new implementation, not a patched copy of the old S Caller APK. It installs alongside the old app. The old app's private data and signing key are not reused.
 
@@ -11,8 +11,8 @@ This is a new implementation, not a patched copy of the old S Caller APK. It ins
 1. Open **Actions → Build S Caller APK**.
 2. Open the latest successful run (green check).
 3. Under **Artifacts**, download **S-Caller-Premium-APK**. You must be signed into GitHub to download workflow artifacts.
-4. Extract the ZIP and install `S-Caller-Premium-2.7.0-preview.apk` on your phone. If Android asks, allow installation from the browser or file manager that you used.
-5. Open **S Caller Premium** and tap the **Settings gear** at the top. Choose S Caller Premium under **Default phone app**, allow **Call notifications** and **Calling permission**, and check **Incoming call alerts** for high-priority alerts/pop on screen. Enable **Full-screen incoming calls** when Android offers that setting. Return to **Settings** and confirm **Call setup complete**. **Contacts** and **Call history** are optional access for saved caller details and recent calls. **Call history changes** is optional write access requested when you choose deletion; permission alone never deletes a record.
+4. Extract the ZIP and install `S-Caller-Premium-2.8.0-preview.apk` on your phone. If Android asks, allow installation from the browser or file manager that you used.
+5. Open **S Caller Premium** and tap the **Settings gear** at the top. Expand **Finish call setup** (or **Call setup complete**), then choose S Caller Premium under **Default phone app**, allow **Call notifications** and **Calling permission**, and check **Incoming call alerts** for high-priority alerts/pop on screen. Enable **Full-screen incoming calls** when Android offers that setting. Return to **Settings** and confirm **Call setup complete**. **Contacts** and **Call history** are optional access for saved caller details and recent calls. **Call history changes** is optional write access requested when you choose deletion; permission alone never deletes a record.
 6. Follow [the device test plan](docs/DEVICE_TEST_PLAN.md) before relying on this preview as your everyday phone app.
 
 If a workflow is red, it did not produce a verified APK. Open the failed step instead of downloading an older build and assuming it contains the latest changes. Manual builds can be started using **Actions → Build S Caller APK → Run workflow**.
@@ -21,13 +21,15 @@ If a workflow is red, it did not produce a verified APK. Open the failed step in
 
 The workflow creates a debug-signed APK for personal testing. It does not publish a store release or use the old app's signing key. A fresh GitHub runner may use a different debug certificate; a later preview can require uninstalling the previous **Premium preview** first. This does not require uninstalling the old S Caller app. A production release needs an owner-controlled signing key stored outside the repository and completed device acceptance testing.
 
-The chat APK uses a retained preview signer shared with the chat-delivered **2.1.0, 2.2.0, 2.3.0, 2.3.1, 2.4.0, 2.5.0 and 2.6.0** versions. GitHub's independently signed CI artifacts and the older 2.0.x chat previews have different certificates. See [the build report](docs/BUILD_STATUS.md) for the current artifact's verified identity, certificate and update compatibility; do not uninstall an existing copy unless its signer actually differs.
+The chat APK uses a retained preview signer shared with the chat-delivered **2.1.0, 2.2.0, 2.3.0, 2.3.1, 2.4.0, 2.5.0, 2.6.0 and 2.7.0** versions. GitHub's independently signed CI artifacts and the older 2.0.x chat previews have different certificates. See [the build report](docs/BUILD_STATUS.md) for the current artifact's verified identity, certificate and update compatibility; do not uninstall an existing copy unless its signer actually differs.
 
 ### Runtime call checks
 
-After compilation, the workflow installs that run's exact APK in a clean Android 17 emulator. The call test exercises real Android Telecom callbacks using virtual modem calls: the visible keypad places the exact entered synthetic number and ends that call, then locked-screen slide-to-answer/End Call, then incoming-call visibility and slide-to-decline after the app's background process is killed, followed by a two-call waiting/hold/swap scenario and capability-dependent conference checks. It saves screenshots, UI hierarchies, system diagnostics and a machine-readable result in the **Android-17-call-smoke-evidence** artifact. A separate Android 8 emulator runs the feature instrumentation to check the minimum supported version.
+After compilation, the workflow installs that run's exact APK in a clean Android 17 emulator. The call test exercises real Android Telecom callbacks using virtual modem calls: the visible keypad places the exact entered synthetic number and ends that call, an assigned speed-dial key places its exact saved synthetic number through a long press, then locked-screen slide-to-answer/End Call, then incoming-call visibility and slide-to-decline after the app's background process is killed, followed by a two-call waiting/hold/swap scenario and capability-dependent conference checks. It saves screenshots, UI hierarchies, system diagnostics and a machine-readable result in the **Android-17-call-smoke-evidence** artifact. A separate Android 8 emulator runs the feature instrumentation to check the minimum supported version.
 
 The workflow also runs Compose gesture, preference/navigation and external-intent checks before the call tests. The app and instrumentation APK are built together so their signatures match. Gesture checks use callbacks and external-app checks intercept launch intents; they do not place real outgoing calls or send messages. History-mutation tests provision the default Phone role on the disposable emulator, insert synthetic call-log rows and delete only their own returned IDs; real user history is never used. See [the current build report](docs/BUILD_STATUS.md) for actual results. The [2.0.2 baseline report](docs/BUILD_2.0.2.md) remains available separately.
+
+**2.8 update:** Call setup now lives in an expandable card near the top of Settings, keeping Recents clear. Incoming and outgoing calls use the saved contact photo as a full-screen background with readable controls and a fallback when no photo is available. See [2.8 behavior](docs/FEATURES_2.8.md) and the [previous 2.7 verified report](docs/BUILD_2.7.0.md).
 
 **2.7 update:** Removed the unavailable Call recording section. Added persistent 2–9 speed dial, explicit Paste number / Save to contacts / last outgoing number actions, and a keypad haptics switch. The dialpad keeps its stable layout and pinned Call controls. See [2.7 behavior](docs/FEATURES_2.7.md).
 

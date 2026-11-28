@@ -7,16 +7,8 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -24,13 +16,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,11 +27,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.scaller.premium.data.AppPreferences
 import com.scaller.premium.telecom.CallController
-import com.scaller.premium.telecom.CallInfo
 import com.scaller.premium.telecom.CallNotifications
 import com.scaller.premium.telecom.CallStatus
-import com.scaller.premium.telecom.CallUiState
-import com.scaller.premium.telecom.AudioOutputType
 import com.scaller.premium.telecom.primaryCall
 import com.scaller.premium.ui.*
 import kotlinx.coroutines.delay
@@ -117,6 +99,8 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
     val state by CallController.state.collectAsStateWithLifecycle()
     var preferredId by rememberSaveable { mutableStateOf(requestedId) }
     val primary = state.calls.primaryCall(preferredId)
+    val photo = rememberCallPhoto(primary?.id, primary?.takeUnless { it.isConference }?.photoUri)
+    val hasPhoto = primary != null && !primary.isConference && photo != null
     var keypad by rememberSaveable { mutableStateOf(initialKeypad) }
     var choosingAudio by rememberSaveable { mutableStateOf(false) }
     var managingParticipants by rememberSaveable { mutableStateOf(false) }
@@ -128,8 +112,8 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
     val uiScope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     SideEffect { WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
-        isAppearanceLightStatusBars = colors.background.red > .5f
-        isAppearanceLightNavigationBars = colors.background.red > .5f
+        isAppearanceLightStatusBars = !hasPhoto && colors.background.red > .5f
+        isAppearanceLightNavigationBars = !hasPhoto && colors.background.red > .5f
     } }
     LaunchedEffect(requestedId) { preferredId = requestedId }
     LaunchedEffect(initialKeypad) { if (initialKeypad) keypad = true }
@@ -151,126 +135,44 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
     }
     DisposableEffect(primary?.id) { onDispose { primary?.id?.let(CallController::stopDtmf) } }
 
-    Scaffold(
-        containerColor = colors.background,
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            if (primary != null && primary.state == CallStatus.RINGING) {
-                // Incoming decisions stay reachable while long caller names,
-                // large fonts and other-call information scroll independently.
-                Surface(color = colors.background) {
-                    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        val current = state.calls.firstOrNull { it.id != primary.id && it.state == CallStatus.ACTIVE }
-                        IncomingCallActions(primary, state.operationInProgress, current != null,
-                            onAnswer = { preferredId = primary.id; CallController.answer(primary.id) },
-                            onDecline = { CallController.reject(primary.id) }, showExplanation = false)
-                        if (current != null && !primary.canAnswer) {
-                            TextButton(onClick = { endCurrentId = current.id }, modifier = Modifier.padding(top = 4.dp)) {
-                                Text("End current call", color = colors.error)
-                            }
-                        }
-                    }
+    CallPresentation(
+        state = state,
+        primary = primary,
+        photo = photo,
+        keypadOpen = keypad,
+        hadCall = hadCall,
+        snackbar = snackbar,
+        actions = CallPresentationActions(
+            onAnswer = { id -> preferredId = id; CallController.answer(id) },
+            onDecline = CallController::reject,
+            onEndCurrent = { endCurrentId = it },
+            onSelectCall = { preferredId = it },
+            onMute = CallController::setMuted,
+            onKeypad = { keypad = true },
+            onAudio = { choosingAudio = true },
+            onHold = CallController::setHeld,
+            onSwap = { activeId, heldId -> preferredId = heldId; CallController.swapCalls(activeId, heldId) },
+            onMerge = { sourceId, targets ->
+                if (targets.size == 1) CallController.mergeCalls(sourceId, targets.single())
+                else { mergeSourceId = sourceId; mergeTargetIds = targets }
+            },
+            onMergeConference = CallController::mergeConference,
+            onSwapConference = CallController::swapConference,
+            onAddCall = {
+                val live = CallController.state.value
+                if (live.canAddCall && !live.operationInProgress && live.calls.none { it.state == CallStatus.RINGING }) {
+                    runCatching {
+                        activity.startActivity(Intent(activity, MainActivity::class.java).apply {
+                            action = Intent.ACTION_DIAL
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                        })
+                    }.onFailure { uiScope.launch { snackbar.showSnackbar("Could not open the keypad. Please reopen S Caller.") } }
                 }
-            }
-        },
-    ) { insets ->
-        if (primary == null) {
-            Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator(); Spacer(Modifier.height(18.dp)); Text(if (hadCall) "Call ended" else "Opening call controls…", color = colors.onSurfaceVariant) }
-            }
-        } else {
-            Column(
-                Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("S CALLER", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    if (!primary.accountLabel.isNullOrBlank()) Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
-                        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { SIcon(Symbol.SIM, Modifier.size(15.dp), colors.onSurfaceVariant); Spacer(Modifier.width(6.dp)); Text(primary.accountLabel.orEmpty(), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant) }
-                    }
-                }
-                val compact = state.calls.size > 1 || primary.isConference
-                Spacer(Modifier.height(if (compact) 18.dp else 30.dp))
-                StatusBadge(primary)
-                if (state.operationInProgress) {
-                    Spacer(Modifier.height(12.dp))
-                    LinearProgressIndicator(Modifier.width(120.dp))
-                    Text("Updating call controls…", style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-                }
-                Spacer(Modifier.height(if (compact) 16.dp else 24.dp))
-                CallerPortrait(primary, compact)
-                Spacer(Modifier.height(if (compact) 16.dp else 24.dp))
-                Text(primary.displayName.ifBlank { primary.number.ifBlank { "Unknown caller" } }, style = MaterialTheme.typography.headlineLarge.copy(fontSize = 34.sp, lineHeight = 41.sp), textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                if (primary.number.isNotBlank() && primary.number != primary.displayName) {
-                    Spacer(Modifier.height(8.dp)); Text(primary.number, style = MaterialTheme.typography.titleLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(callDescription(primary), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
-                if (primary.state == CallStatus.RINGING && (primary.answerRequiresHold || !primary.canAnswer)) {
-                    Text(if (primary.canAnswer) "Your current call will stay on hold."
-                        else primary.answerUnavailableReason ?: "Answer is temporarily unavailable. Check your other call.",
-                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
-                        textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp))
-                }
-                if (primary.isConference && primary.participants.isNotEmpty()) {
-                    Text("${primary.participants.size} participants", style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-                }
-                if (state.calls.size > 1) {
-                    Spacer(Modifier.height(22.dp))
-                    state.calls.filter { it.id != primary.id && it.state != CallStatus.DISCONNECTED }.forEach { other ->
-                        OtherCallCard(other, selectable = primary.state != CallStatus.RINGING && !state.operationInProgress) { preferredId = other.id }
-                    }
-                }
-                Spacer(Modifier.height(32.dp))
-                if (primary.state != CallStatus.RINGING) {
-                    val controlsEnabled = primary.state !in setOf(CallStatus.DISCONNECTED, CallStatus.DISCONNECTING)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        ToggleControl("Mute", Symbol.MIC, state.muted, controlsEnabled) { CallController.setMuted(!state.muted) }
-                        ToggleControl("Keypad", Symbol.KEYPAD, keypad, primary.state == CallStatus.ACTIVE) { keypad = true }
-                        val selectedOutput = state.availableAudioOutputs.firstOrNull { it.id == state.selectedAudioOutputId }
-                        ToggleControl("Audio", Symbol.VOLUME, selectedOutput != null && selectedOutput.type != AudioOutputType.EARPIECE,
-                            controlsEnabled && state.availableAudioOutputs.isNotEmpty()) { choosingAudio = true }
-                    }
-                    state.availableAudioOutputs.firstOrNull { it.id == state.selectedAudioOutputId }?.let { output ->
-                        Text(output.label, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(top = 12.dp), textAlign = TextAlign.Center)
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    MultiCallControls(
-                        primary, state,
-                        onHold = { CallController.setHeld(primary.id, primary.state != CallStatus.HOLDING) },
-                        onSwap = { activeId, heldId -> preferredId = heldId; CallController.swapCalls(activeId, heldId) },
-                        onMerge = { targets ->
-                            if (targets.size == 1) CallController.mergeCalls(primary.id, targets.single())
-                            else { mergeSourceId = primary.id; mergeTargetIds = targets }
-                        },
-                        onMergeConference = { CallController.mergeConference(primary.id) },
-                        onSwapConference = { CallController.swapConference(primary.id) },
-                        onAddCall = {
-                            val live = CallController.state.value
-                            if (live.canAddCall && !live.operationInProgress && live.calls.none { it.state == CallStatus.RINGING }) {
-                                runCatching {
-                                    activity.startActivity(Intent(activity, MainActivity::class.java).apply {
-                                        action = Intent.ACTION_DIAL
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                                    })
-                                }.onFailure { uiScope.launch { snackbar.showSnackbar("Could not open the keypad. Please reopen S Caller.") } }
-                            }
-                        },
-                        onManageParticipants = { managingParticipants = true },
-                    )
-                    Spacer(Modifier.height(30.dp))
-                    CallAction(if (primary.isConference) "End conference" else "End call", Symbol.END_CALL, DeclineRed, controlsEnabled) { CallController.disconnect(primary.id) }
-                }
-                Spacer(Modifier.height(28.dp))
-                Text("Mobile network call", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                Spacer(Modifier.height(12.dp))
-            }
-        }
-    }
+            },
+            onManageParticipants = { managingParticipants = true },
+            onDisconnect = CallController::disconnect,
+        ),
+    )
 
     if (keypad && primary != null && primary.state == CallStatus.ACTIVE) {
         InCallKeypad(primary.id, keypadHand) { keypad = false; CallController.stopDtmf(primary.id) }
@@ -417,90 +319,5 @@ private fun InCallKeypad(callId: String, keypadHand: String, onClose: () -> Unit
             }
             Spacer(Modifier.height(16.dp))
         }
-    }
-}
-
-@Composable
-private fun StatusBadge(call: CallInfo) {
-    val text = when (call.state) {
-        CallStatus.RINGING -> "INCOMING CALL"
-        CallStatus.DIALING, CallStatus.CONNECTING -> "CALLING"
-        CallStatus.ACTIVE -> "CONNECTED"
-        CallStatus.HOLDING -> "ON HOLD"
-        CallStatus.DISCONNECTING, CallStatus.DISCONNECTED -> "ENDING CALL"
-        CallStatus.OTHER -> "CALL IN PROGRESS"
-    }
-    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(20.dp)) { Text(text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer) }
-}
-
-@Composable
-private fun CallerPortrait(call: CallInfo, compact: Boolean = false) {
-    val animatedAlpha = if (call.state == CallStatus.RINGING) {
-        val transition = rememberInfiniteTransition(label = "Incoming ring")
-        transition.animateFloat(.15f, .6f, infiniteRepeatable(tween(1700), RepeatMode.Reverse), label = "Ring visibility").value
-    } else .22f
-    Box(Modifier.size(if (compact) 120.dp else 156.dp).border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = animatedAlpha), CircleShape).background(Brush.radialGradient(listOf(MaterialTheme.colorScheme.primary.copy(alpha = .15f), Color.Transparent)), CircleShape), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(if (compact) 106.dp else 138.dp).border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .18f), CircleShape), contentAlignment = Alignment.Center) {
-            if (call.isConference) SIcon(Symbol.GROUP, Modifier.size(62.dp), MaterialTheme.colorScheme.primary)
-            else ContactAvatar(call.displayName, call.photoUri, if (compact) 92.dp else 120.dp)
-        }
-    }
-}
-
-@Composable
-private fun callDescription(call: CallInfo): String {
-    val now by produceState(System.currentTimeMillis(), call.id, call.state) { while (call.state == CallStatus.ACTIVE || call.state == CallStatus.HOLDING) { value = System.currentTimeMillis(); delay(1000) } }
-    return when (call.state) {
-        CallStatus.RINGING -> "Slide right to answer"
-        CallStatus.DIALING -> "Dialing…"
-        CallStatus.CONNECTING -> "Connecting…"
-        CallStatus.ACTIVE, CallStatus.HOLDING -> {
-            if (call.connectTimeMillis <= 0) if (call.state == CallStatus.HOLDING) "On hold" else "Connected"
-            else {
-                val seconds = ((now - call.connectTimeMillis).coerceAtLeast(0) / 1000)
-                val duration = if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60) else "%d:%02d".format(seconds / 60, seconds % 60)
-                if (call.state == CallStatus.HOLDING) "On hold · $duration" else duration
-            }
-        }
-        CallStatus.DISCONNECTED -> "Call ended"
-        CallStatus.DISCONNECTING -> "Ending…"
-        CallStatus.OTHER -> "Waiting for your network"
-    }
-}
-
-@Composable
-private fun OtherCallCard(call: CallInfo, selectable: Boolean, onSelect: () -> Unit) {
-    if (selectable) OutlinedButton(onClick = onSelect, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(14.dp)) {
-        OtherCallContent(call, selectable = true)
-    } else Surface(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) { OtherCallContent(call, selectable = false) }
-    }
-}
-
-@Composable
-private fun RowScope.OtherCallContent(call: CallInfo, selectable: Boolean) {
-    SIcon(Symbol.PHONE, color = MaterialTheme.colorScheme.primary)
-    Column(Modifier.weight(1f).padding(horizontal = 12.dp), horizontalAlignment = Alignment.Start) {
-        Text(call.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(if (call.state == CallStatus.HOLDING) if (selectable) "On hold · tap for controls" else "On hold" else if (call.state == CallStatus.ACTIVE) "Current call" else "Another call", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    if (selectable) SIcon(Symbol.CHEVRON, color = MaterialTheme.colorScheme.primary)
-}
-
-@Composable
-private fun CallAction(label: String, symbol: Symbol, background: Color, enabled: Boolean = true, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        FilledIconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(80.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = background, contentColor = Color.White)) { SIcon(symbol, Modifier.size(32.dp), Color.White, label) }
-        Spacer(Modifier.height(12.dp)); Text(label, style = MaterialTheme.typography.labelLarge)
-    }
-}
-
-@Composable
-private fun ToggleControl(label: String, symbol: Symbol, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(min = 76.dp)) {
-        FilledIconToggleButton(checked = selected, onCheckedChange = { onClick() }, enabled = enabled, modifier = Modifier.size(64.dp), colors = IconButtonDefaults.filledIconToggleButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, checkedContainerColor = MaterialTheme.colorScheme.primaryContainer)) {
-            SIcon(symbol, Modifier.size(26.dp), if (enabled) if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f), label)
-        }
-        Spacer(Modifier.height(9.dp)); Text(label, style = MaterialTheme.typography.labelLarge, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

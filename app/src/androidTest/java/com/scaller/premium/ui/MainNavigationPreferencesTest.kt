@@ -53,6 +53,31 @@ class MainNavigationPreferencesTest {
     private fun tab(label: String) = compose.onNode(tabRole and hasText(label))
 
     @Test
+    fun callSetupLivesInSettings_andRecentsStaysClearAfterReturning() {
+        tab("Recents").performClick()
+        compose.onNodeWithText("Recent calls").assertIsDisplayed()
+        compose.onNodeWithTag("settings-call-setup").assertDoesNotExist()
+        compose.onNodeWithText("Finish call setup").assertDoesNotExist()
+        compose.onNodeWithText("Review incoming call alerts").assertDoesNotExist()
+        capturePreview(compose.onRoot(), "feature-recents-clean.png")
+
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithTag("settings-call-setup").assertIsDisplayed().performClick()
+        for (label in listOf("Default phone app", "Call notifications", "Incoming call alerts", "Full-screen incoming calls", "Calling permission")) {
+            compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+        }
+        compose.onNodeWithText("Incoming call alerts").performScrollTo()
+        capturePreview(compose.onRoot(), "feature-settings-call-setup.png")
+
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithText("Default phone app").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back to calls").performClick()
+        compose.onNodeWithText("Recent calls").assertIsDisplayed()
+        compose.onNodeWithTag("settings-call-setup").assertDoesNotExist()
+        compose.onNodeWithText("Review incoming call alerts").assertDoesNotExist()
+    }
+
+    @Test
     fun callingSimChoiceFromSettings_persistsAndUpdatesActualKeypad() {
         compose.onNodeWithContentDescription("Settings").performClick()
         compose.onNodeWithTag("calling-sim-settings").performScrollTo().performClick()
