@@ -343,6 +343,30 @@ def control(tree: ET.Element, label: str) -> ET.Element | None:
     return min(candidates, key=lambda item: item[0])[1] if candidates else None
 
 
+def main_keypad_visible(tree: ET.Element) -> bool:
+    """Recognize the complete selected keypad even when its tab is not clickable."""
+    parents = {child: parent for parent in tree.iter() for child in parent}
+    selected_tabs = set()
+    for node in tree.iter("node"):
+        if node.get("package") != PACKAGE or "Keypad" not in (node.get("text"), node.get("content-desc")):
+            continue
+        target = node
+        while target is not None and target.get("package") == PACKAGE:
+            if target.get("selected") == "true" and target.get("enabled") == "true" and bounds(target):
+                selected_tabs.add(target)
+                break
+            target = parents.get(target)
+    if len(selected_tabs) != 1:
+        return False
+    try:
+        labelled_text_field(tree, "Phone number")
+    except CheckFailure:
+        return False
+    keys = ("1 ", "2 ABC", "3 DEF", "4 GHI", "5 JKL", "6 MNO", "7 PQRS", "8 TUV",
+            "9 WXYZ", "Star", "Zero, hold for plus", "Hash")
+    return all(control(tree, label) is not None for label in keys)
+
+
 class Harness:
     def __init__(self, serial: str, output: Path, adb: str):
         self.serial, self.output, self.adb = serial, output, adb
@@ -901,11 +925,21 @@ class Harness:
 
     def empty_main_keypad(self):
         self.expect("main activity after outgoing call", lambda: self.is_resumed(MAIN))
-        self.tap_main("Keypad")
-        tree, _ = self.expect("main keypad hierarchy", self.dump_ui, category="automation")
+        def keypad_hierarchy(allow_navigation=False):
+            if not self.is_resumed(MAIN):
+                return None
+            tree, xml = self.dump_ui()
+            if main_keypad_visible(tree) or (allow_navigation and control(tree, "Keypad") is not None):
+                return tree, xml
+            return None
+
+        tree, _ = self.expect("selected keypad or enabled Keypad navigation", lambda: keypad_hierarchy(True))
+        if not main_keypad_visible(tree):
+            self.tap_main("Keypad")
+            tree, _ = self.expect("complete selected main keypad", keypad_hierarchy)
         if control(tree, "Clear number") is not None:
             self.tap_main("Clear number")
-        tree, xml = self.expect("empty keypad hierarchy", self.dump_ui, category="automation")
+        tree, xml = self.expect("complete empty keypad hierarchy", keypad_hierarchy)
         if labelled_text_field(tree, "Phone number").get("text", "").strip() not in ("", "Enter a number"):
             raise CheckFailure("Speed dial requires an independently verified empty keypad")
         return tree, xml

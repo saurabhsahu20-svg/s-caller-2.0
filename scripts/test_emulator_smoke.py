@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 
 from emulator_smoke import (CheckFailure, Harness, OUTGOING_NUMBER, PACKAGE, TELEPHONY_SERVICE,
                             matches_test_handle, parse_live_calls, visible_exact_number, incoming_slider,
-                            labelled_text_field)
+                            labelled_text_field, main_keypad_visible)
 
 
 # Actual CallsManager.mCalls line from API 37 run 46017194627. The same call is
@@ -202,6 +202,51 @@ class OutgoingFixtureBoundaryTest(unittest.TestCase):
 
 
 class SpeedDialFixtureBoundaryTest(unittest.TestCase):
+    def selected_keypad_fixture(self, number=""):
+        # API37 run46165271961: the selected nav item's grandchild is its label,
+        # while the selected ancestor is enabled but deliberately not clickable.
+        tree = ET.Element("hierarchy")
+        tab = ET.SubElement(tree, "node", {"package": PACKAGE, "selected": "true", "enabled": "true",
+            "clickable": "false", "bounds": "[551,2127][805,2337]"})
+        label_parent = ET.SubElement(tab, "node", {"package": PACKAGE, "clickable": "false"})
+        ET.SubElement(label_parent, "node", {"package": PACKAGE, "text": "Keypad", "clickable": "false"})
+        phone = ET.SubElement(tree, "node", {"package": PACKAGE, "class": "android.widget.EditText",
+            "enabled": "true", "bounds": "[42,327][1038,504]", "text": number})
+        ET.SubElement(phone, "node", {"package": PACKAGE, "text": "Phone number"})
+        labels = ("1 ", "2 ABC", "3 DEF", "4 GHI", "5 JKL", "6 MNO", "7 PQRS", "8 TUV",
+                  "9 WXYZ", "Star", "Zero, hold for plus", "Hash")
+        for label in (*labels, *(("Clear number",) if number else ())):
+            button = ET.SubElement(tree, "node", {"package": PACKAGE, "enabled": "true",
+                "clickable": "true", "bounds": "[380,944][696,1141]"})
+            ET.SubElement(button, "node", {"package": PACKAGE, "content-desc": label, "clickable": "false"})
+        return tree
+
+    def test_already_selected_nonclickable_keypad_is_used_and_number_still_cleared(self):
+        filled = self.selected_keypad_fixture(OUTGOING_NUMBER)
+        empty = self.selected_keypad_fixture()
+        self.assertTrue(main_keypad_visible(filled))
+        with TemporaryDirectory() as temporary:
+            harness = Harness("emulator-5554", Path(temporary), "adb")
+            with mock.patch.object(harness, "is_resumed", return_value=True), \
+                    mock.patch.object(harness, "dump_ui", side_effect=((filled, "filled"), (empty, "empty"))), \
+                    mock.patch.object(harness, "tap_main") as tap:
+                self.assertIs(harness.empty_main_keypad()[0], empty)
+            tap.assert_called_once_with("Clear number")
+
+    def test_selected_tab_alone_or_incomplete_or_ambiguous_keypad_is_not_ready(self):
+        for defect in ("unselected", "foreign_tab", "missing_key", "duplicate_phone"):
+            tree = self.selected_keypad_fixture()
+            if defect == "unselected":
+                tree[0].set("selected", "false")
+            elif defect == "foreign_tab":
+                tree[0].set("package", "another.app")
+            elif defect == "missing_key":
+                tree.remove(tree[-1])
+            else:
+                tree.append(ET.fromstring(ET.tostring(tree[1])))
+            with self.subTest(defect=defect):
+                self.assertFalse(main_keypad_visible(tree))
+
     def test_physical_speed_dial_rechecks_disposable_emulator_before_ui_input(self):
         with TemporaryDirectory() as temporary:
             cases = (("physical-device", True, ()), ("emulator-5554", False, ()),
