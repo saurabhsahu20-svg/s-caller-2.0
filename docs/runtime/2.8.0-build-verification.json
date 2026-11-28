@@ -1,0 +1,200 @@
+{
+  "source_commit": "4286f7b5aefee49bb7c3a22721b119196007cc9e",
+  "source_tree": "4ef02152693c4d661b5ec4a97e5e741b9b3df7e0",
+  "workflow_run": 46171550158,
+  "workflow_conclusion": "success",
+  "jobs": [
+    {
+      "id": 141060961331,
+      "name": "Compile, test, lint and package",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 46171550158
+    },
+    {
+      "id": 141061503086,
+      "name": "Android 17 feature and incoming call tests",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 46171550158
+    },
+    {
+      "id": 141061503110,
+      "name": "Android 8 minimum-version feature tests",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 46171550158
+    }
+  ],
+  "unit_test_summary": {
+    "tests": 140,
+    "failures": 0,
+    "skipped": 0
+  },
+  "focused_unit_summaries": {
+    "com.scaller.premium.ui.CallPhotoBudgetTest": {
+      "tests": 3,
+      "failures": 0,
+      "skipped": 0
+    },
+    "com.scaller.premium.data.SpeedDialEntryTest": {
+      "tests": 6,
+      "failures": 0,
+      "skipped": 0
+    },
+    "com.scaller.premium.data.NumberActionsTest": {
+      "tests": 4,
+      "failures": 0,
+      "skipped": 0
+    },
+    "com.scaller.premium.telecom.OutgoingDispatchGuardTest": {
+      "tests": 10,
+      "failures": 0,
+      "skipped": 0
+    }
+  },
+  "lint_issues": {
+    "Fatal": 0,
+    "Error": 0,
+    "Warning": 27
+  },
+  "android_feature_tests": {
+    "26": 85,
+    "37": 85
+  },
+  "new_native_feature_evidence": {
+    "26": {
+      "executed": 85,
+      "passed": 85,
+      "skipped": 0,
+      "new_photo_and_setup_cases": [
+        "com.scaller.premium.ui.CallPhotoLoaderTest#cancellationIsPropagatedRatherThanConvertedIntoAnImageFailure",
+        "com.scaller.premium.ui.CallPhotoLoaderTest#changingCallerOrUriHidesTheOldPhotoAndLateCancelledWorkCannotReplaceTheCurrentPhoto",
+        "com.scaller.premium.ui.CallPhotoLoaderTest#fullSizeDecodeIsBoundedRunsOffCallerThreadAndClosesEveryStream",
+        "com.scaller.premium.ui.CallPhotoLoaderTest#jpegRotationAndMirroringAreAppliedByTheSameNativeDecoderOnEveryApi",
+        "com.scaller.premium.ui.CallPhotoLoaderTest#unsupportedUrisAndUnavailableProviderImagesFallBackWithoutCrashing",
+        "com.scaller.premium.ui.CallPhotoPresentationTest#brightPhotoInLightTheme_hasReadableIdentity_andLargeFontSliderStaysPinned",
+        "com.scaller.premium.ui.CallPhotoPresentationTest#incomingPhotoCoversScene_andSliderStillAnswersTheExactCaller",
+        "com.scaller.premium.ui.CallPhotoPresentationTest#missingPhotoUsesInitials_andConferenceNeverBorrowsAPersonPhoto",
+        "com.scaller.premium.ui.CallPhotoPresentationTest#outgoingPhotoKeepsConnectedControls_andExactCallIdActions",
+        "com.scaller.premium.ui.CallSetupSettingsTest#incompleteSetupExposesEveryActionOnce_andReadyStateKeepsControlsAvailable",
+        "com.scaller.premium.ui.MainNavigationPreferencesTest#callSetupLivesInSettings_andRecentsStaysClearAfterReturning"
+      ],
+      "fresh_previews": [
+        "feature-call-photo-compact.png",
+        "feature-call-photo-fallback.png",
+        "feature-call-photo-incoming.png",
+        "feature-call-photo-outgoing.png",
+        "feature-recents-clean.png",
+        "feature-settings-call-setup.png"
+      ]
+    },
+    "37": {
+      "executed": 85,
+      "passed": 85,
+      "skipped": 0,
+      "new_photo_and_setup_cases": [
+        "com.scaller.premium.ui.CallPhotoLoaderTest#cancellationIsPropagatedRatherThanConvertedIntoAnImageFailure",
+        "com.scaller.premium.ui.CallPhotoLoaderTest#changingCallerOrUriHidesTheOldPhotoAndLateCancelledWorkCannotReplaceTheCurrentPhoto",
+        "com.scaller.premium.ui.CallPhotoLoaderTest#fullSizeDecodeIsBoundedRunsOffCallerThreadAndClosesEveryStream",
+        "com.scaller.premium.ui.CallPhotoLoaderTest#jpegRotationAndMirroringAreAppliedByTheSameNativeDecoderOnEveryApi",
+        "com.scaller.premium.ui.CallPhotoLoaderTest#unsupportedUrisAndUnavailableProviderImagesFallBackWithoutCrashing",
+        "com.scaller.premium.ui.CallPhotoPresentationTest#brightPhotoInLightTheme_hasReadableIdentity_andLargeFontSliderStaysPinned",
+        "com.scaller.premium.ui.CallPhotoPresentationTest#incomingPhotoCoversScene_andSliderStillAnswersTheExactCaller",
+        "com.scaller.premium.ui.CallPhotoPresentationTest#missingPhotoUsesInitials_andConferenceNeverBorrowsAPersonPhoto",
+        "com.scaller.premium.ui.CallPhotoPresentationTest#outgoingPhotoKeepsConnectedControls_andExactCallIdActions",
+        "com.scaller.premium.ui.CallSetupSettingsTest#incompleteSetupExposesEveryActionOnce_andReadyStateKeepsControlsAvailable",
+        "com.scaller.premium.ui.MainNavigationPreferencesTest#callSetupLivesInSettings_andRecentsStaysClearAfterReturning"
+      ],
+      "fresh_previews": [
+        "feature-call-photo-compact.png",
+        "feature-call-photo-fallback.png",
+        "feature-call-photo-incoming.png",
+        "feature-call-photo-outgoing.png",
+        "feature-recents-clean.png",
+        "feature-settings-call-setup.png"
+      ]
+    }
+  },
+  "runtime_summary": {
+    "tests": 14,
+    "passed": 14,
+    "failed": 0,
+    "not_exercised": 0,
+    "cleanup_errors": []
+  },
+  "python_parser_transport_tests": 25,
+  "apk_identity": {
+    "ci_sha256": "e9978f4eb503e8216116b07a0c250de8201f3abeaffb5d75e532f55d84a74059",
+    "filename": "S-Caller-Premium-2.8.0-preview.apk",
+    "size_bytes": 11611939,
+    "sha256": "25d9733e398d5689023ba7c941a652147a4edc7caf6b6578947d68f2c5997563",
+    "certificate_sha256": "bb734212d7dc70253bc443a460969797cd987938287fbb14ada19d5f2471a92f",
+    "signature_schemes": [
+      "v2",
+      "v3"
+    ],
+    "package": "com.scaller.premium.preview",
+    "version_name": "2.8.0-preview",
+    "version_code": 20800,
+    "min_sdk": 26,
+    "target_sdk": 37,
+    "byte_identical_non_meta_inf_entries": 70,
+    "icon_packaged_entry": "res/drawable-nodpi-v4/s_caller_icon_foreground.jpg",
+    "icon_sha256": "df423e57ca45dbe9cae3e1c7921405634e1bc2350f6dd2553c6d87ad7726d0b1",
+    "icon_matches_original_upload_bytes": true
+  },
+  "artifacts": {
+    "S-Caller-Premium-APK": {
+      "id": 15274105732,
+      "zip_sha256": "8df0a6a94b59fb435913953ccd4bfc79a2b1e43c3a6f03cc81219e48d420aed4"
+    },
+    "verification-reports": {
+      "id": 15273793189,
+      "zip_sha256": "601c8b065c924acbb9449a6832bb99015d22fdc1c53bd4cfd9fd0c4e1ea53ad7"
+    },
+    "Android-8-compatibility-evidence": {
+      "id": 15274315956,
+      "zip_sha256": "f3b513dc482e11bf89bac8f36fcf9f20ebb1ef37f6427bd659592b2a9bbafadc"
+    },
+    "Android-17-call-smoke-evidence": {
+      "id": 15274196519,
+      "zip_sha256": "6bd1c87fd4157f7d14921489ed9b8fcc4bbb67a22ec091ec811a8485a0d2a927"
+    }
+  },
+  "scope": "Call setup relocated into Settings; full-screen local contact-photo presentation for incoming and outgoing calls; bounded async native photo loading, readable controls and explicit fallback.",
+  "photo_capture_scope": {
+    "presentation": "Production CallPresentation rendered with synthetic artwork and counter callbacks; no real person photo is included in these captures.",
+    "decoder": "Native BitmapFactory plus AndroidX ExifInterface 1.4.2; local PNG/JPEG fixture streams, eight EXIF orientations including JPEGs smaller than 5,000 bytes, budget limits, provider failures, cancellation and stale-image rejection.",
+    "telecom": "Fourteen real Android Telecom gates on a virtual modem using synthetic numbers; no Contacts-provider portrait was seeded for these live-call checks.",
+    "not_established": "End-to-end physical Contacts-provider photo retrieval during a real SIM call, Motorola firmware rendering, real carrier/audio/Bluetooth or physical dual-SIM behavior."
+  },
+  "prior_failed_runs": [
+    {
+      "run": 46169705307,
+      "source_commit": "fdb12227c459f09b8b469bdc3044cd58df418483",
+      "reason": "API 26 ran 85 tests: 84 passed and the JPEG orientation case failed during test fixture creation in framework ExifInterface.saveAttributes, before production decoding. The fixture now inserts standard APP1/TIFF metadata and checks native readback before preserving all 8 rotation/mirroring dimension and color assertions. Application code unchanged. A fresh full workflow replaces the incomplete first API 37 attempt.",
+      "api26_tests_run": 85,
+      "api26_passed_status_records": 84,
+      "api37_feature_tests_passed": 85,
+      "api37_runtime_status": "Incomplete after superseded run cancellation; no final Telecom summary",
+      "api37_partial_artifact_sha256": "f9719cd001c7b5d8e890bafbf53a577a0b2bd635ac86402134a1451cfaa1a1c3"
+    },
+    {
+      "run": 46170565752,
+      "source_commit": "7220aca7364146406c2497c0fd4ca09fb4a19d21",
+      "reason": "API 26 ran 85 tests: 84 passed and the EXIF fixture readback returned orientation 0 instead of 1. Official Android 8 source requires a full 5,000-byte signature read and defaults missing orientation to 0 for short images. Production and test readback now use supported AndroidX ExifInterface 1.4.2; fixtures explicitly remain under 5,000 bytes, with all eight orientation, dimension and corner-color assertions intact.",
+      "api26_tests_run": 85,
+      "api26_passed_status_records": 84,
+      "api37_runtime_status": "Incomplete after superseded run cancellation; no final Telecom summary",
+      "api37_feature_tests_passed": 85,
+      "api37_partial_artifact_sha256": "747a09cf4fab634b617bda753d31939d9ab58668e0fec5935eef4885cda99824"
+    }
+  ],
+  "limitations": [
+    "No physical Motorola device",
+    "No real SIM/carrier routing or cellular audio test",
+    "No physical dual-SIM, Bluetooth or haptic hardware verification",
+    "End-to-end physical Contacts-provider photo retrieval during a real SIM call, Motorola firmware rendering, real carrier/audio/Bluetooth or physical dual-SIM behavior."
+  ]
+}
