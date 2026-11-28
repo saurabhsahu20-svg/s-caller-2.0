@@ -12,7 +12,6 @@ import android.os.Bundle
 import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
-import android.telephony.PhoneNumberUtils
 import androidx.core.content.ContextCompat
 
 data class DialerAccount(val handle: PhoneAccountHandle, val label: String)
@@ -49,9 +48,7 @@ object DialerActions {
         check(ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
             "Allow Phone permission before placing a call."
         }
-        val dialString = PhoneNumberUtils.stripSeparators(number.trim())
-        require(dialString.isNotBlank() && dialString.length <= 128) { "Enter a phone number." }
-        require(dialString.all { it in '0'..'9' || it in "+*#,;N" }) { "The phone number contains unsupported characters." }
+        val dialString = normalizeOutgoingNumber(number)
         val telecom = checkNotNull(context.getSystemService(TelecomManager::class.java)) { "Calling is unavailable on this device." }
         val extras = Bundle().apply {
             if (accountHandle != null) putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, accountHandle)

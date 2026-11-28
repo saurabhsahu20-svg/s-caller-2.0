@@ -1,8 +1,13 @@
 """Regression fixtures for the live Telecom state oracle; no Android dependencies."""
 
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest import mock
+import xml.etree.ElementTree as ET
 
-from emulator_smoke import CheckFailure, TELEPHONY_SERVICE, matches_test_handle, parse_live_calls
+from emulator_smoke import (CheckFailure, Harness, OUTGOING_NUMBER, PACKAGE, TELEPHONY_SERVICE,
+                            matches_test_handle, parse_live_calls, visible_exact_number)
 
 
 # Actual CallsManager.mCalls line from API 37 run 46017194627. The same call is
@@ -126,6 +131,49 @@ class LiveTelecomParserTest(unittest.TestCase):
         for handle in ("tel:*********02", "tel:***01", "tel:**********1", "tel:***********", "tel:25551230001", "null"):
             with self.subTest(handle=handle):
                 self.assertFalse(matches_test_handle(handle, "15551230001"))
+
+
+class OutgoingFixtureBoundaryTest(unittest.TestCase):
+    def test_full_visible_destination_is_required_in_addition_to_masked_telecom_handle(self):
+        def screen(value, package=PACKAGE, rectangle="[20,60][400,120]"):
+            tree = ET.Element("hierarchy")
+            ET.SubElement(tree, "node", {"package": package, "text": value, "bounds": rectangle})
+            return tree
+
+        for value in (OUTGOING_NUMBER, "+1 (555) 123-0005", "+1\u00a0555\u202f1230005"):
+            self.assertTrue(visible_exact_number(screen(value), OUTGOING_NUMBER))
+        # A same-length, same-suffix wrong number would match redacted dumpsys;
+        # the independent real Call.Details view must reject it.
+        for value in ("25551230005", "*********05", "05", "Call " + OUTGOING_NUMBER,
+                      OUTGOING_NUMBER + "9", "Dialed " + OUTGOING_NUMBER + " earlier"):
+            with self.subTest(value=value):
+                self.assertFalse(visible_exact_number(screen(value), OUTGOING_NUMBER))
+        self.assertFalse(visible_exact_number(screen(OUTGOING_NUMBER, "com.android.systemui"), OUTGOING_NUMBER))
+        self.assertFalse(visible_exact_number(screen(OUTGOING_NUMBER, rectangle="[0,0][0,0]"), OUTGOING_NUMBER))
+
+    def test_outgoing_flow_never_runs_before_disposable_emulator_guard(self):
+        with TemporaryDirectory() as temporary:
+            for serial, guarded in (("emulator-5554", False), ("physical-device", True), ("emulator-5556", True)):
+                with self.subTest(serial=serial, guarded=guarded):
+                    harness = Harness(serial, Path(temporary), "adb")
+                    harness.guard_passed = guarded
+                    with mock.patch.object(harness, "shell") as shell, self.assertRaises(CheckFailure):
+                        harness.run_outgoing_call_case()
+                    shell.assert_not_called()
+
+    def test_outgoing_flow_rechecks_qemu_and_owner_before_any_keypad_action(self):
+        with TemporaryDirectory() as temporary:
+            for replies in (("0",), ("1", "10")):
+                with self.subTest(replies=replies):
+                    harness = Harness("emulator-5554", Path(temporary), "adb")
+                    harness.guard_passed = True
+                    with mock.patch.object(harness, "shell", side_effect=replies) as shell, \
+                            mock.patch.object(harness, "tap_main") as tap, self.assertRaises(CheckFailure):
+                        harness.run_outgoing_call_case()
+                    tap.assert_not_called()
+                    self.assertEqual(shell.call_args_list[0], mock.call("getprop", "ro.kernel.qemu"))
+                    self.assertTrue(all(call.args[:2] in (("getprop", "ro.kernel.qemu"), ("am", "get-current-user"))
+                                        for call in shell.call_args_list))
 
 
 if __name__ == "__main__":

@@ -15,8 +15,14 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -27,6 +33,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.scaller.premium.data.ContactEntry
+import com.scaller.premium.data.dialerContactMatches
 import com.scaller.premium.testutil.capturePreview
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -58,6 +65,7 @@ class DialerKeypadStabilityTest {
                         contactsAllowed = true, onAllowContacts = {},
                         accountLabel = "System default SIM", onChooseAccount = {},
                         onMessage = {}, onWhatsApp = {}, onTelegram = {},
+                        onCallMatch = { calls++ }, onSearchContacts = {},
                         modifier = Modifier.width(360.dp).height(580.dp).testTag("dialer-screen"),
                     )
                 }
@@ -66,12 +74,15 @@ class DialerKeypadStabilityTest {
         val screen = compose.onNodeWithTag("dialer-screen")
         val initialKey = compose.onNodeWithTag("dialer-key-5").fetchSemanticsNode().boundsInRoot
         val initialCall = compose.onNodeWithTag("dialer-call").fetchSemanticsNode().boundsInRoot
+        val initialPreview = compose.onNodeWithTag("dialer-match-preview").fetchSemanticsNode().boundsInRoot
         val touch = initialKey.center - screen.fetchSemanticsNode().boundsInRoot.topLeft
 
         screen.performTouchInput { click(touch) }
         compose.runOnIdle { assertEquals("95", number.value) }
         compose.onNodeWithText("8 matches").assertIsDisplayed()
-        compose.onNodeWithText("Fixture contact 1").assertDoesNotExist()
+        compose.onNodeWithText("Fixture contact 1").assertIsDisplayed()
+        compose.onNodeWithText("Fixture contact 2").assertDoesNotExist()
+        assertSameBounds(initialPreview, compose.onNodeWithTag("dialer-match-preview").fetchSemanticsNode().boundsInRoot)
         assertSameBounds(initialKey, compose.onNodeWithTag("dialer-key-5").fetchSemanticsNode().boundsInRoot)
         assertSameBounds(initialCall, compose.onNodeWithTag("dialer-call").fetchSemanticsNode().boundsInRoot)
 
@@ -86,6 +97,7 @@ class DialerKeypadStabilityTest {
             compose.runOnIdle { results.value = updatedResults }
             assertSameBounds(initialKey, compose.onNodeWithTag("dialer-key-5").fetchSemanticsNode().boundsInRoot)
             assertSameBounds(initialCall, compose.onNodeWithTag("dialer-call").fetchSemanticsNode().boundsInRoot)
+            assertSameBounds(initialPreview, compose.onNodeWithTag("dialer-match-preview").fetchSemanticsNode().boundsInRoot)
             compose.runOnIdle { assertEquals("955", number.value) }
         }
         compose.runOnIdle { results.value = contacts }
@@ -98,6 +110,7 @@ class DialerKeypadStabilityTest {
         val number = mutableStateOf("+15551230001")
         var messages = 0
         var calls = 0
+        var calledMatch: ContactEntry? = null
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, 1.6f)) {
@@ -109,6 +122,7 @@ class DialerKeypadStabilityTest {
                             contactsAllowed = true, onAllowContacts = {},
                             accountLabel = "System default SIM", onChooseAccount = {},
                             onMessage = { messages++ }, onWhatsApp = {}, onTelegram = {},
+                            onCallMatch = { calledMatch = it }, onSearchContacts = {},
                             modifier = Modifier.width(360.dp).height(500.dp).testTag("dialer-screen"),
                         )
                     }
@@ -131,6 +145,13 @@ class DialerKeypadStabilityTest {
         }
         compose.onNodeWithTag("dialer-backspace").performClick()
         compose.runOnIdle { assertEquals("+1555123000", number.value) }
+        compose.onNodeWithContentDescription("Show matching contacts").performClick()
+        compose.onNodeWithContentDescription("Call Fixture contact 1, +15551230001").performClick()
+        compose.runOnIdle {
+            assertEquals(contacts.first(), calledMatch)
+            assertEquals("+1555123000", number.value)
+            assertEquals(0, calls)
+        }
     }
 
     @Test
@@ -149,17 +170,19 @@ class DialerKeypadStabilityTest {
                         contactsAllowed = true, onAllowContacts = {},
                         accountLabel = "System default SIM", onChooseAccount = {},
                         onMessage = {}, onWhatsApp = {}, onTelegram = {},
+                        onCallMatch = { calledNumber = it.number }, onSearchContacts = {},
                         modifier = Modifier.width(360.dp).height(580.dp),
                     )
                 }
             }
         }
-        compose.onNodeWithText("Fixture contact 1").assertDoesNotExist()
+        compose.onNodeWithText("Fixture contact 1").assertIsDisplayed()
+        compose.onNodeWithText("Fixture contact 2").assertDoesNotExist()
         compose.onNodeWithContentDescription("Show matching contacts").performClick()
         // A query update must not substitute a different row underneath a tap.
         compose.runOnIdle { results.value = contacts.drop(2) }
         compose.onNodeWithText("Fixture contact 1").assertIsDisplayed()
-        compose.onNodeWithText("Fixture contact 3").assertDoesNotExist()
+        compose.onNode(hasText("Fixture contact 3") and hasAnyAncestor(hasTestTag("dialer-match-picker"))).assertDoesNotExist()
         compose.onNodeWithText("Fixture contact 1").performClick()
         compose.runOnIdle {
             assertEquals(1, selected)
@@ -168,14 +191,91 @@ class DialerKeypadStabilityTest {
         }
         compose.onNodeWithText("Choose a number").assertDoesNotExist()
         compose.onNodeWithContentDescription("Edit phone number").performClick()
-        compose.onNodeWithTag("dialer-number-editor").performTextReplacement("+1 5551230099")
+        compose.onNodeWithTag("dialer-number-editor").performTextReplacement("12N34")
+        compose.onNodeWithTag("dialer-number-editor").assertTextContains("12N34")
+        compose.onNodeWithText("Use number").assertIsNotEnabled()
+        compose.runOnIdle {
+            assertEquals("An invalid draft must not replace the saved recipient", contacts.first().number, number.value)
+            assertEquals(null, calledNumber)
+        }
+        val editedNumber = "+१ (५५५) १२३-००९९"
+        compose.onNodeWithTag("dialer-number-editor").performTextReplacement(editedNumber)
         compose.onNodeWithText("Use number").performClick()
         compose.runOnIdle {
-            assertEquals("+1 5551230099", number.value)
+            assertEquals(editedNumber, number.value)
             assertEquals(null, calledNumber)
         }
         compose.onNodeWithTag("dialer-call").performClick()
-        compose.runOnIdle { assertEquals("+1 5551230099", calledNumber) }
+        compose.runOnIdle { assertEquals(editedNumber, calledNumber) }
+
+        // An invalid suffix beyond the input limit must never disappear just
+        // because a user presses another digit or holds zero for plus.
+        val importedDraft = "1".repeat(100) + "N"
+        compose.runOnIdle { number.value = importedDraft }
+        compose.onNodeWithTag("dialer-key-5").performClick()
+        compose.onNodeWithTag("dialer-key-0").performTouchInput { longClick() }
+        compose.onNodeWithTag("dialer-call").assertIsNotEnabled()
+        compose.runOnIdle {
+            assertEquals(importedDraft, number.value)
+            assertEquals(editedNumber, calledNumber)
+        }
+    }
+
+    @Test
+    fun liveT9PreviewCallsTheShownContact_onlyAfterItsPhoneButtonIsPressed() {
+        val number = mutableStateOf("72")
+        val saved = listOf(
+            ContactEntry(11, "Sandeep Fixture", "+15551230011", null),
+            ContactEntry(12, "Saurabh Fixture", "+15551230012", null),
+        )
+        val calls = mutableListOf<ContactEntry>()
+        var typedNumberCalls = 0
+        var picks = 0
+        var nameSearches = 0
+        compose.setContent {
+            KeypadFixtureTheme {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    DialerKeypad(
+                        number.value, { number.value = it }, { typedNumberCalls++ }, "off",
+                        matches = dialerContactMatches(saved, number.value),
+                        onPickMatch = { picks++; number.value = it.number },
+                        contactsAllowed = true, onAllowContacts = {},
+                        accountLabel = "System default SIM", onChooseAccount = {},
+                        onMessage = {}, onWhatsApp = {}, onTelegram = {},
+                        onCallMatch = { calls += it }, onSearchContacts = { nameSearches++ },
+                        modifier = Modifier.width(360.dp).height(580.dp),
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Sandeep Fixture").assertIsDisplayed()
+        val key = compose.onNodeWithTag("dialer-key-8").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag("dialer-key-8").performClick()
+        compose.onNodeWithText("Saurabh Fixture").assertIsDisplayed()
+        compose.onNodeWithText("Sandeep Fixture").assertDoesNotExist()
+        assertSameBounds(key, compose.onNodeWithTag("dialer-key-8").fetchSemanticsNode().boundsInRoot)
+        compose.runOnIdle {
+            assertEquals("728", number.value)
+            assertTrue(calls.isEmpty())
+            assertEquals(0, typedNumberCalls)
+            assertEquals(0, picks)
+        }
+        compose.onNodeWithTag("dialer-match-call").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(saved[1]), calls)
+            assertEquals("728", number.value)
+            assertEquals(0, typedNumberCalls)
+            assertEquals(0, picks)
+        }
+        compose.onNodeWithContentDescription("Search contacts by name").performClick()
+        compose.runOnIdle { assertEquals(1, nameSearches); assertEquals("728", number.value) }
+        compose.onNodeWithText("Saurabh Fixture").performClick()
+        compose.runOnIdle {
+            assertEquals(saved[1].number, number.value)
+            assertEquals(1, picks)
+            assertEquals(listOf(saved[1]), calls)
+            assertEquals(0, typedNumberCalls)
+        }
     }
 
     @Composable

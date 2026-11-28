@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.telecom.PhoneAccountHandle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -33,6 +34,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -49,8 +51,10 @@ import com.scaller.premium.setup.*
 import com.scaller.premium.telecom.CallController
 import com.scaller.premium.telecom.DialerAccount
 import com.scaller.premium.telecom.DialerActions
+import com.scaller.premium.telecom.OutgoingDispatchGuard
 import com.scaller.premium.telecom.SocialActions
 import com.scaller.premium.telecom.SocialApp
+import com.scaller.premium.telecom.normalizeOutgoingNumber
 import com.scaller.premium.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -64,7 +68,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        readDialIntent(intent)
+        if (savedInstanceState == null) readDialIntent(intent)
         setContent { DialerApp(this, requestedNumber, requestSequence) }
     }
 
@@ -73,6 +77,8 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         readDialIntent(intent)
     }
+
+    internal fun currentDialIntentSequence(): Int = requestSequence
 
     private fun readDialIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_DIAL || intent?.action == Intent.ACTION_VIEW) {
@@ -89,6 +95,10 @@ private enum class Destination(val title: String, val symbol: Symbol) {
     RECENTS("Recents", Symbol.RECENTS), CONTACTS("Contacts", Symbol.CONTACTS), KEYPAD("Keypad", Symbol.KEYPAD), FAVORITES("Favorites", Symbol.STAR), SETTINGS("Settings", Symbol.SETTINGS),
 }
 
+private data class OutgoingRequest(val generation: Long, val number: String, val intentSequence: Int,
+    val preferredAccount: PhoneAccountHandle?)
+private data class OutgoingSimChoice(val request: OutgoingRequest, val accounts: List<DialerAccount>)
+
 @Composable
 private fun DialerApp(activity: MainActivity, requestedNumber: String?, requestSequence: Int) {
     val context = LocalContext.current
@@ -102,14 +112,15 @@ private fun DialerApp(activity: MainActivity, requestedNumber: String?, requestS
         val colors = MaterialTheme.colorScheme
         val lightBars = colors.background.luminanceValue() > .5f
         SideEffect { WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply { isAppearanceLightStatusBars = lightBars; isAppearanceLightNavigationBars = lightBars } }
-        DialerContent(requestedNumber, requestSequence, settings, preferences)
+        DialerContent(requestedNumber, requestSequence, settings, preferences, activity::currentDialIntentSequence)
     }
 }
 
 private fun Color.luminanceValue(): Float = red * .2126f + green * .7152f + blue * .0722f
 
 @Composable
-private fun DialerContent(requestedNumber: String?, requestSequence: Int, settings: AppSettings, preferences: AppPreferences) {
+private fun DialerContent(requestedNumber: String?, requestSequence: Int, settings: AppSettings, preferences: AppPreferences,
+    readIntentSequence: () -> Int) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -122,13 +133,19 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     var refresh by remember { mutableIntStateOf(0) }
     var digits by rememberSaveable { mutableStateOf("") }
     var search by rememberSaveable { mutableStateOf("") }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
     var contacts by remember { mutableStateOf<List<ContactEntry>>(emptyList()) }
     var recents by remember { mutableStateOf<List<RecentCall>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var dataError by remember { mutableStateOf<String?>(null) }
-    var pendingCall by rememberSaveable { mutableStateOf<String?>(null) }
-    var waitingPermission by rememberSaveable { mutableStateOf(false) }
-    var choosingSimFor by rememberSaveable { mutableStateOf<String?>(null) }
+    // Editable digits may be restored; an executable call request must not be.
+    var callGeneration by remember { mutableLongStateOf(0) }
+    var pendingCall by remember { mutableStateOf<OutgoingRequest?>(null) }
+    var waitingPermission by remember { mutableStateOf(false) }
+    var permissionCallGeneration by remember { mutableStateOf<Long?>(null) }
+    var submittingCallGeneration by remember { mutableStateOf<Long?>(null) }
+    val outgoingDispatchGuard = remember { OutgoingDispatchGuard() }
+    var choosingSimFor by remember { mutableStateOf<OutgoingSimChoice?>(null) }
     var accounts by remember { mutableStateOf<List<DialerAccount>>(emptyList()) }
     var preferredAccount by rememberSaveable { mutableStateOf<PhoneAccountHandle?>(null) }
     var accountPickerVisible by rememberSaveable { mutableStateOf(false) }
@@ -147,11 +164,29 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
 
     fun message(text: String) { scope.launch { snack.showSnackbar(text) } }
     fun refreshAccess() { access = DeviceAccess.read(context); refresh++ }
+    fun invalidateOutgoingRequest() {
+        callGeneration++
+        pendingCall = null
+        waitingPermission = false
+        choosingSimFor = null
+        submittingCallGeneration = null
+    }
+    fun currentRequest(request: OutgoingRequest): Boolean =
+        request.generation == callGeneration && request.intentSequence == readIntentSequence()
     val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         refreshAccess()
-        if (waitingPermission) {
+    }
+    val callPermissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val completedGeneration = permissionCallGeneration
+        permissionCallGeneration = null
+        refreshAccess()
+        val request = pendingCall
+        if (request != null && request.generation == completedGeneration && currentRequest(request)) {
             waitingPermission = false
-            if (!access.calling) { pendingCall = null; message("Calling permission is needed to place a call. You can allow it in app settings.") }
+            if (!granted || !access.calling) {
+                invalidateOutgoingRequest()
+                message("Calling permission is needed to place a call. You can allow it in app settings.")
+            }
         }
     }
     val settingsRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refreshAccess() }
@@ -174,39 +209,82 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         if (intent != null) openSettings(intent) else message("This device does not offer the default phone app role.")
     }
     fun showSettings() {
+        invalidateOutgoingRequest()
         if (destination != Destination.SETTINGS) previousDestination = destination
         destination = Destination.SETTINGS
         search = ""
+        searchOpen = false
         selectionMode = false
         selectedCallIds = emptyList()
         detailCallId = null
     }
     fun requestCall(number: String) {
+        // A new attempt supersedes the earlier request even when its own address
+        // is invalid. A late account lookup must never dial the old recipient.
+        invalidateOutgoingRequest()
+        if (requestSequence != readIntentSequence()) { message("The dial request changed. Review the number and tap Call again."); return }
         if (number.isBlank()) { message("Enter a phone number first."); return }
+        val normalized = runCatching { normalizeOutgoingNumber(number) }.getOrElse {
+            message(it.message ?: "Edit this phone number before calling."); return
+        }
         access = DeviceAccess.read(context)
         if (!access.defaultPhone) { showSettings(); message("Set S Caller Premium as your phone app before calling."); return }
-        pendingCall = number
+        if (!access.calling && permissionCallGeneration != null) {
+            message("Finish the permission prompt, then tap Call again."); return
+        }
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        val request = OutgoingRequest(callGeneration, normalized, requestSequence, preferredAccount)
+        pendingCall = request
         if (!access.calling) {
             waitingPermission = true
-            permissionRequest.launch(arrayOf(Manifest.permission.CALL_PHONE))
+            permissionCallGeneration = request.generation
+            callPermissionRequest.launch(Manifest.permission.CALL_PHONE)
         }
     }
     fun placeCall(number: String, account: DialerAccount? = null) {
         access = DeviceAccess.read(context)
         if (!access.defaultPhone || !access.calling) { showSettings(); message("Calling access changed. Review setup and try again."); return }
-        val onResult: (Result<Unit>) -> Unit = { result -> result.onFailure { message(it.message ?: "The call could not be placed. Check SIM and calling permissions.") } }
+        val accountKey = account?.handle?.let {
+            listOf(it.componentName.flattenToString(), it.id, it.userHandle.toString()).joinToString("\u0000")
+        }
+        val dispatchToken = outgoingDispatchGuard.tryBegin(number, accountKey,
+            SystemClock.elapsedRealtime(), CallController.state.value.calls.map { it.id }.toSet())
+        if (dispatchToken == null) { message("A call to this number is already being started."); return }
+        val onResult: (Result<Unit>) -> Unit = { result -> result.onFailure {
+            outgoingDispatchGuard.failed(dispatchToken)
+            message(it.message ?: "The call could not be placed. Check SIM and calling permissions.")
+        } }
         if (CallController.state.value.calls.isNotEmpty()) {
             // Core classifies emergency/unknown numbers before ordinary add-call gating.
             // Never disable a dialed emergency merely because an existing call is busy.
             CallController.placeAdditionalCall(context, number, account?.handle, onResult)
         } else onResult(DialerActions.placeCall(context, number, account?.handle))
     }
+    fun submitCall(request: OutgoingRequest, account: DialerAccount?) {
+        if (!currentRequest(request) || submittingCallGeneration == request.generation) return
+        submittingCallGeneration = request.generation
+        scope.launch {
+            val freshAccounts = withContext(Dispatchers.IO) { DialerActions.availableAccounts(context) }
+            if (!currentRequest(request)) return@launch
+            if (account != null && freshAccounts.none { it.handle == account.handle }) {
+                invalidateOutgoingRequest()
+                message("That SIM is no longer available. Choose a SIM and tap Call again.")
+                return@launch
+            }
+            // Consume once only after every asynchronous lookup has been checked.
+            invalidateOutgoingRequest()
+            placeCall(request.number, account)
+        }
+    }
     fun composeMessage(number: String) {
+        invalidateOutgoingRequest()
         DialerActions.composeMessage(context, number).onFailure {
             message(it.message ?: "Could not open a messaging app.")
         }
     }
     fun openSocial(app: SocialApp, number: String) {
+        invalidateOutgoingRequest()
         if (SocialActions.needsCountryCode(number)) {
             socialTarget = app.name
             socialNumber = number
@@ -214,19 +292,23 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         } else SocialActions.openChat(context, app, number).onFailure { message(it.message ?: "This chat could not be opened.") }
     }
     fun editPhoto(contact: ContactEntry) {
+        invalidateOutgoingRequest()
         ContactActions.editContact(context, contact).onFailure { message(it.message ?: "The contact editor could not be opened.") }
     }
     fun toggleFavorite(contact: ContactEntry) {
         runCatching { preferences.toggleFavorite(contact.id) }.onFailure { message(it.message ?: "This contact could not be added to Favorites.") }
     }
     fun chooseAccount() {
+        invalidateOutgoingRequest()
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
             permissionRequest.launch(arrayOf(Manifest.permission.READ_PHONE_STATE))
         } else if (accounts.isEmpty()) message("No calling accounts are available. Check SIM & network settings.")
         else accountPickerVisible = true
     }
-    fun toggleSelection(id: Long) {
-        selectedCallIds = if (id in selectedCallIds) selectedCallIds - id else selectedCallIds + id
+    fun toggleSelection(ids: List<Long>) {
+        val selected = selectedCallIds.toSet()
+        selectedCallIds = if (ids.all { it in selected }) selectedCallIds.filterNot { it in ids }
+            else (selectedCallIds + ids).distinct()
     }
     fun copySelected() {
         if (!DeviceAccess.read(context).history) { message("Call history access changed. Please review Settings."); return }
@@ -257,16 +339,27 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         if (number.isBlank()) return
         clearEditorFocus()
         // Editing a history number must never continue a previous pending call.
-        pendingCall = null
-        waitingPermission = false
-        choosingSimFor = null
+        invalidateOutgoingRequest()
         accountPickerVisible = false
         detailCallId = null
         selectionMode = false
         selectedCallIds = emptyList()
         search = ""
-        digits = number.take(100)
+        searchOpen = false
+        digits = number
         destination = Destination.KEYPAD
+    }
+    fun openSearch() {
+        invalidateOutgoingRequest()
+        selectionMode = false
+        selectedCallIds = emptyList()
+        searchOpen = true
+    }
+    fun closeSearch() {
+        clearEditorFocus()
+        invalidateOutgoingRequest()
+        searchOpen = false
+        search = ""
     }
     fun allowHistoryChanges() {
         access = DeviceAccess.read(context)
@@ -278,6 +371,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     }
     fun requestDelete(ids: Collection<Long>) {
         if (deletingHistory) return
+        invalidateOutgoingRequest()
         clearEditorFocus()
         access = DeviceAccess.read(context)
         if (!access.defaultPhone || !access.history) {
@@ -342,6 +436,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
 
     BackHandler(enabled = destination == Destination.SETTINGS) { destination = previousDestination }
     BackHandler(enabled = selectionMode) { selectionMode = false; selectedCallIds = emptyList() }
+    BackHandler(enabled = searchOpen) { closeSearch() }
 
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) refreshAccess() }
@@ -349,6 +444,12 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(requestSequence) {
+        if (requestSequence > 0) {
+            invalidateOutgoingRequest()
+            accountPickerVisible = false
+            searchOpen = false
+            search = ""
+        }
         if (requestedNumber != null) { digits = requestedNumber; destination = Destination.KEYPAD }
         else if (requestSequence > 0) destination = Destination.RECENTS
         if (requestSequence > 0) { selectionMode = false; selectedCallIds = emptyList(); detailCallId = null }
@@ -358,14 +459,28 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         if (preferredAccount != null && accounts.none { it.handle == preferredAccount }) preferredAccount = null
     }
     LaunchedEffect(pendingCall, access.calling, waitingPermission) {
-        val number = pendingCall ?: return@LaunchedEffect
+        val request = pendingCall ?: return@LaunchedEffect
         if (!access.calling || waitingPermission) return@LaunchedEffect
-        accounts = withContext(Dispatchers.IO) { DialerActions.availableAccounts(context) }
-        val chosen = accounts.firstOrNull { it.handle == preferredAccount }
-        // Consume the effect key only after suspension, otherwise recomposition cancels the pending call.
+        val available = withContext(Dispatchers.IO) { DialerActions.availableAccounts(context) }
+        if (!currentRequest(request) || pendingCall != request) return@LaunchedEffect
+        accounts = available
+        val chosen = available.firstOrNull { it.handle == request.preferredAccount }
         pendingCall = null
-        if (chosen != null) placeCall(number, chosen)
-        else if (accounts.size > 1) choosingSimFor = number else placeCall(number, accounts.firstOrNull())
+        if (request.preferredAccount != null && chosen == null) {
+            invalidateOutgoingRequest()
+            message("Your selected SIM is unavailable. Choose a SIM and tap Call again.")
+        } else if (chosen != null) submitCall(request, chosen)
+        else if (available.size > 1) choosingSimFor = OutgoingSimChoice(request, available.toList())
+        else submitCall(request, available.firstOrNull())
+    }
+    LaunchedEffect(callState.message) {
+        callState.message?.let { text ->
+            snack.showSnackbar(text)
+            if (CallController.state.value.message == text) CallController.clearMessage()
+        }
+    }
+    LaunchedEffect(callState.calls) {
+        outgoingDispatchGuard.observe(callState.calls.map { it.id }.toSet())
     }
     LaunchedEffect(refresh, access.contacts, access.history) {
         dataError = null
@@ -395,14 +510,15 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         // A shared number can belong to several saved contacts. Only open an
         // editor when one contact ID is identified; never choose an arbitrary one.
         val contact = if (access.contacts) detailCall.visibleNumberKey()?.let { key ->
-            contacts.filter { historyNumberKey(it.number) == key }.distinctBy { it.id }.singleOrNull()
+            contacts.filter { (it.canonicalNumber ?: historyNumberKey(it.number)) == key }.distinctBy { it.id }.singleOrNull()
         } else null
         CallHistoryDetailsSheet(detailCall, history, contact, onDismiss = { detailCallId = null },
             onCall = { detailCallId = null; requestCall(detailCall.number) },
             onMessage = { composeMessage(detailCall.number) },
             onEditNumber = { editNumber(detailCall.number) },
-            onDelete = { requestDelete(listOf(detailCall.id)) },
             onEditContact = contact?.let { saved -> { editPhoto(saved) } },
+            onDeleteRecord = { requestDelete(listOf(it.id)) },
+            onDeleteGroup = { requestDelete(history.map { it.id }) },
         )
     }
 
@@ -441,7 +557,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Enter the full international number to open ${selectedSocial.title}. Your saved contact stays unchanged.")
                 OutlinedTextField(
-                    value = socialNumber, onValueChange = { socialNumber = it.take(50); socialError = null },
+                    value = socialNumber, onValueChange = { socialNumber = it; socialError = null },
                     label = { Text("Phone number") }, placeholder = { Text("+1 555 123 0001") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true,
                     isError = socialError != null,
@@ -458,21 +574,25 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         dismissButton = { TextButton(onClick = { socialTarget = null }) { Text("Cancel") } },
     )
 
-    if (choosingSimFor != null) AlertDialog(
-        onDismissRequest = { choosingSimFor = null },
+    val simChoice = choosingSimFor
+    if (simChoice != null) AlertDialog(
+        onDismissRequest = ::invalidateOutgoingRequest,
         title = { Text("Choose a SIM") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(choosingSimFor.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            accounts.forEach { account -> OutlinedButton(onClick = { val number = choosingSimFor; choosingSimFor = null; if (number != null) placeCall(number, account) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { SIcon(Symbol.SIM); Spacer(Modifier.width(12.dp)); Text(account.label) } }
+            Text(simChoice.request.number, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            simChoice.accounts.forEach { account -> OutlinedButton(onClick = {
+                if (currentRequest(simChoice.request)) { choosingSimFor = null; submitCall(simChoice.request, account) }
+            }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { SIcon(Symbol.SIM); Spacer(Modifier.width(12.dp)); Text(account.label) } }
         } },
-        confirmButton = {}, dismissButton = { TextButton(onClick = { choosingSimFor = null }) { Text("Cancel") } },
+        confirmButton = {}, dismissButton = { TextButton(onClick = ::invalidateOutgoingRequest) { Text("Cancel") } },
     )
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snack) },
         topBar = {
-            Column(Modifier.statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
+            if (searchOpen) ContactSearchHeader(search, onQueryChange = { search = it.take(120); invalidateOutgoingRequest() }, onClose = ::closeSearch)
+            else Column(Modifier.statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (destination == Destination.SETTINGS) {
                         IconButton(onClick = { destination = previousDestination }) { SIcon(Symbol.ARROW_BACK, description = "Back to calls") }
@@ -497,24 +617,70 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             }
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                Destination.entries.filter { it != Destination.SETTINGS }.forEach { target -> NavigationBarItem(selected = destination == target, onClick = { destination = target; search = ""; selectionMode = false; selectedCallIds = emptyList(); detailCallId = null }, icon = { SIcon(target.symbol, color = if (destination == target) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) }, label = { Text(target.title) }, colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.secondaryContainer)) }
+            if (!searchOpen) NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                Destination.entries.filter { it != Destination.SETTINGS }.forEach { target -> NavigationBarItem(selected = destination == target, onClick = { invalidateOutgoingRequest(); clearEditorFocus(); destination = target; search = ""; selectionMode = false; selectedCallIds = emptyList(); detailCallId = null }, icon = { SIcon(target.symbol, color = if (destination == target) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) }, label = { Text(target.title) }, colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.secondaryContainer)) }
             }
         },
     ) { inner ->
         Box(Modifier.fillMaxSize().padding(inner)) {
-            when (destination) {
+            if (searchOpen) {
+                val foundContacts = remember(contacts, search, access.contacts) {
+                    if (access.contacts) searchContactEntries(contacts, search) else emptyList()
+                }
+                val groupedHistory = remember(recents, access.history) { if (access.history) groupCallHistory(recents) else emptyList() }
+                val foundContactKeys = remember(foundContacts) { foundContacts.mapNotNull { it.canonicalNumber ?: historyNumberKey(it.number) }.toSet() }
+                val otherGroups = remember(groupedHistory, foundContactKeys, search) {
+                    groupedHistory.filter { group -> group.latest.visibleNumberKey() !in foundContactKeys &&
+                        group.records.any { matchesContactQuery(it.name, it.number, search) } }
+                }
+                LazyColumn(Modifier.fillMaxSize().imePadding().testTag("contact-search-results"),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item { Text("Tap a contact or its phone button to call.", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp)) }
+                    if (loading) item { CircularProgressIndicator(Modifier.padding(20.dp)) }
+                    else if (dataError != null) item { ListNotice(Symbol.SHIELD, "Unable to load", dataError.orEmpty(), "Try again") { refresh++ } }
+                    else {
+                        if (!access.contacts || !access.history) item {
+                            TextButton(onClick = ::showSettings) { Text("Manage contacts and call history access") }
+                        }
+                        if (foundContacts.isNotEmpty()) item { SearchSection("Saved numbers", foundContacts.size) }
+                        items(foundContacts, key = { "search-contact:${it.id}:${it.number}" }) { entry ->
+                            val key = entry.canonicalNumber ?: historyNumberKey(entry.number)
+                            val historyGroup = groupedHistory.firstOrNull { it.latest.visibleNumberKey() == key && key != null }
+                            ContactSearchRow(entry, onCall = { digits = entry.number; requestCall(entry.number) },
+                                onEditNumber = { editNumber(entry.number) }, onEditContact = { editPhoto(entry) },
+                                onHistory = historyGroup?.let { group -> { clearEditorFocus(); detailCallId = group.latest.id } })
+                        }
+                        if (otherGroups.isNotEmpty()) item { SearchSection("Call history", otherGroups.size) }
+                        items(otherGroups, key = { "history-group:${it.key}" }) { group ->
+                            Box(Modifier.testTag("history-group:${group.key}")) {
+                                CallHistoryGroupCard(group, settings.swipeEnabled, false, false,
+                                    onSelect = {}, onDetails = { clearEditorFocus(); detailCallId = group.latest.id },
+                                    onCall = { requestCall(group.latest.number) }, onMessage = { composeMessage(group.latest.number) },
+                                    onWhatsApp = { openSocial(SocialApp.WHATSAPP, group.latest.number) },
+                                    onTelegram = { openSocial(SocialApp.TELEGRAM, group.latest.number) },
+                                    onEditNumber = { editNumber(group.latest.number) }, onDeleteGroup = { requestDelete(group.ids) })
+                            }
+                        }
+                        if (foundContacts.isEmpty() && otherGroups.isEmpty()) item {
+                            ListNotice(Symbol.SEARCH, "No matching contacts or calls", "Try another name or phone number.")
+                        }
+                    }
+                }
+            } else when (destination) {
                 Destination.KEYPAD -> {
                     val matches = remember(contacts, digits, access.contacts) { if (access.contacts) dialerContactMatches(contacts, digits) else emptyList() }
                     val accountLabel = accounts.firstOrNull { it.handle == preferredAccount }?.label
                         ?: if (accounts.size == 1) accounts.first().label else if (accounts.size > 1) "Ask for SIM each call" else "System default SIM"
-                    DialerKeypad(digits, { digits = it.take(100) }, { requestCall(digits) }, settings.keypadHand,
-                        matches = matches, onPickMatch = { digits = it.number }, contactsAllowed = access.contacts,
+                    DialerKeypad(digits, { invalidateOutgoingRequest(); digits = it }, { requestCall(digits) }, settings.keypadHand,
+                        matches = matches, onPickMatch = { invalidateOutgoingRequest(); digits = it.number }, contactsAllowed = access.contacts,
                         onAllowContacts = { permissionRequest.launch(arrayOf(Manifest.permission.READ_CONTACTS)) },
                         accountLabel = accountLabel, onChooseAccount = ::chooseAccount,
                         onMessage = { composeMessage(digits) },
                         onWhatsApp = { openSocial(SocialApp.WHATSAPP, digits) },
                         onTelegram = { openSocial(SocialApp.TELEGRAM, digits) },
+                        onCallMatch = { digits = it.number; requestCall(it.number) }, onSearchContacts = ::openSearch,
                     )
                 }
                 Destination.SETTINGS -> SettingsScreen(access, settings, preferences, audioCapabilities,
@@ -531,34 +697,30 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                     onHistoryChanges = ::allowHistoryChanges,
                 )
                 else -> {
-                    val searching = search.isNotBlank()
                     val contactsPage = destination != Destination.RECENTS
                     val numberCounts = remember(contacts) { contacts.groupingBy { it.id }.eachCount() }
                     val availableContacts = if (access.contacts) contacts else emptyList()
                     val availableRecents = if (access.history) recents else emptyList()
                     val favoriteContacts = remember(availableContacts, settings.favoriteContactIds) { availableContacts.filter { it.id in settings.favoriteContactIds } }
-                    val contactMatches = remember(availableContacts, search) { availableContacts.filter { matchesSearch(it.name, it.number, search) } }
-                    val recentMatches = remember(availableRecents, search) { availableRecents.filter { matchesSearch(it.name, it.number, search) } }
                     val shownContacts = when {
                         selectionMode && destination == Destination.RECENTS -> emptyList()
-                        searching -> contactMatches
                         destination == Destination.CONTACTS -> availableContacts
                         destination == Destination.FAVORITES -> favoriteContacts
                         else -> emptyList()
                     }
-                    val baseHistory = if (searching) recentMatches else availableRecents
-                    val historyCounts = remember(baseHistory) { callHistoryCounts(baseHistory) }
-                    val filteredHistory = remember(baseHistory, historyFilter, destination) { if (destination == Destination.RECENTS) filterCallHistory(baseHistory, historyFilter) else baseHistory }
-                    val shownRecents = if (searching || destination == Destination.RECENTS) filteredHistory else emptyList()
+                    val historyCounts = remember(availableRecents) { callHistoryCounts(availableRecents) }
+                    val shownRecents = remember(availableRecents, historyFilter, destination) {
+                        if (destination == Destination.RECENTS) filterCallHistory(availableRecents, historyFilter) else emptyList()
+                    }
+                    val shownGroups = remember(shownRecents) { groupCallHistory(shownRecents) }
                     val selectedNumbers = remember(recents, selectedCallIds) { selectedHistoryNumbers(recents, selectedCallIds.toSet()) }
                     val countLabel = when {
                         loading -> "Loading contacts and calls…"
                         dataError != null -> "Refresh to load available records."
-                        selectionMode -> "${shownRecents.size} matching calls"
-                        searching -> "${shownContacts.size} numbers · ${shownRecents.size} recent calls"
+                        selectionMode -> "${shownGroups.size} groups · ${shownRecents.size} calls"
                         destination == Destination.RECENTS && !access.history -> "Allow call history to see your recent calls."
                         contactsPage && !access.contacts -> "Allow Contacts to see your saved people."
-                        destination == Destination.RECENTS -> "${availableRecents.size} calls available"
+                        destination == Destination.RECENTS -> "${shownGroups.size} groups · ${availableRecents.size} calls available"
                         else -> "${shownContacts.map { it.id }.distinct().size} contacts · ${shownContacts.size} numbers"
                     }
                     LazyColumn(
@@ -569,7 +731,6 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                         item(key = "list-header") {
                             Column(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
                                 Text(when {
-                                    searching -> "Find your people."
                                     destination == Destination.RECENTS -> "Your connections."
                                     destination == Destination.FAVORITES -> "Your favorites."
                                     else -> "Your people."
@@ -579,12 +740,16 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                                     SetupBanner(access, ::showSettings)
                                     Spacer(Modifier.height(14.dp))
                                 }
-                                OutlinedTextField(value = search, onValueChange = { search = it; if (selectionMode) selectedCallIds = emptyList() }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                                    placeholder = { Text(if (selectionMode) "Search call history" else "Search all contacts and calls", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                    leadingIcon = { SIcon(Symbol.SEARCH, color = MaterialTheme.colorScheme.onSurfaceVariant) }, shape = RoundedCornerShape(18.dp),
-                                    trailingIcon = { if (search.isNotEmpty()) IconButton(onClick = { search = ""; if (selectionMode) selectedCallIds = emptyList() }) { SIcon(Symbol.CLOSE, description = "Clear search") } },
-                                )
-                                Text(if (selectionMode) "Select entries to copy, share or delete" else if (settings.swipeEnabled) "Swipe right to call · left to message" else "Tap a person to call · use Message to text", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
+                                OutlinedCard(onClick = ::openSearch, shape = RoundedCornerShape(18.dp),
+                                    modifier = Modifier.fillMaxWidth().testTag("open-contact-search")) {
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        SIcon(Symbol.SEARCH, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Spacer(Modifier.width(12.dp))
+                                        Text("Search names or phone numbers", style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                Text(if (selectionMode) "Select groups to copy, share or delete their shown calls" else if (settings.swipeEnabled) "Swipe right to call · left to message" else "Tap a person to call · use Message to text", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
                                 if (contactsPage && access.contacts) Text("Tap a photo to edit it in Contacts.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                                 if (destination == Destination.RECENTS && access.history && !loading && dataError == null) {
                                     Spacer(Modifier.height(12.dp))
@@ -599,14 +764,14 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                                             onDelete = { requestDelete(selectedCallIds) },
                                         )
                                     } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Text("${shownRecents.size} shown", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                                        Text("${shownGroups.size} groups · ${shownRecents.size} calls shown", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                                         TextButton(enabled = shownRecents.isNotEmpty(), onClick = { selectionMode = true; selectedCallIds = emptyList() }) { Text("Select") }
                                     }
                                 }
                             }
                         }
                         when {
-                            !searching && !(if (contactsPage) access.contacts else access.history) -> item(key = "permission") {
+                            !(if (contactsPage) access.contacts else access.history) -> item(key = "permission") {
                                 ListNotice(if (contactsPage) Symbol.CONTACTS else Symbol.RECENTS,
                                     if (contactsPage) "Keep your people close" else "Your calls, in one place",
                                     if (contactsPage) "Allow Contacts for saved names, photos and Favorites." else "Allow call history to see received, outgoing and missed calls.",
@@ -616,19 +781,14 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                             loading -> item(key = "loading") { Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
                             dataError != null -> item(key = "error") { ListNotice(Symbol.SHIELD, "Unable to load", dataError.orEmpty(), "Try again") { refresh++ } }
                             else -> {
-                                if (searching && !selectionMode && (!access.contacts || !access.history)) item(key = "search-access") {
-                                    TextButton(onClick = ::showSettings) { Text("Enable ${if (!access.contacts && !access.history) "Contacts and call history" else if (!access.contacts) "Contacts" else "call history"} to search more") }
-                                }
-                                if (shownContacts.isEmpty() && shownRecents.isEmpty()) item(key = "empty") {
+                                if (shownContacts.isEmpty() && shownGroups.isEmpty()) item(key = "empty") {
                                     when {
-                                        searching -> ListNotice(Symbol.SEARCH, "No matching people or calls", "Try another name or phone number.")
                                         destination == Destination.FAVORITES -> ListNotice(Symbol.STAR, "Your closest people, one tap away", "Tap the star on a contact to add all their numbers here.", "Browse contacts") { destination = Destination.CONTACTS }
                                         destination == Destination.CONTACTS -> ListNotice(Symbol.CONTACTS, "Your contacts will appear here", "Save a contact in your phone's Contacts app to get started.")
                                         destination == Destination.RECENTS && historyFilter != CallHistoryFilter.ALL -> ListNotice(Symbol.RECENTS, "No ${historyFilter.title.lowercase()} calls", "Choose All to see other available call types.", "Show all calls") { historyFilter = CallHistoryFilter.ALL }
                                         else -> ListNotice(Symbol.RECENTS, "A fresh start", "Your recent calls appear here after your first conversation.", "Open keypad") { destination = Destination.KEYPAD; selectionMode = false }
                                     }
                                 }
-                                if (searching && shownContacts.isNotEmpty()) item(key = "contacts-section") { SearchSection("Contacts", shownContacts.size) }
                                 items(shownContacts, key = { "contact:${it.id}:${it.number}" }) { entry ->
                                     ContactCard(entry, entry.id in settings.favoriteContactIds, numberCounts[entry.id] ?: 1, settings.swipeEnabled,
                                         onCall = { requestCall(entry.number) }, onMessage = { composeMessage(entry.number) },
@@ -636,17 +796,22 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                                         onWhatsApp = { openSocial(SocialApp.WHATSAPP, entry.number) }, onTelegram = { openSocial(SocialApp.TELEGRAM, entry.number) },
                                     )
                                 }
-                                if (searching && shownRecents.isNotEmpty()) item(key = "recents-section") { SearchSection("Recent calls", shownRecents.size) }
-                                items(shownRecents, key = { "recent:${it.id}" }) { entry ->
-                                    CallHistoryCard(entry, settings.swipeEnabled,
+                                items(shownGroups, key = { "history-group:${it.key}" }) { group ->
+                                    Column(Modifier.testTag("history-group:${group.key}")) {
+                                    val selectedInGroup = group.ids.count { it in selectedCallIds }
+                                    if (selectionMode && selectedInGroup in 1 until group.ids.size) Text(
+                                        "$selectedInGroup of ${group.ids.size} calls selected", style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                                    CallHistoryGroupCard(group, settings.swipeEnabled,
                                         selectionMode = selectionMode && destination == Destination.RECENTS,
-                                        selected = entry.id in selectedCallIds,
-                                        onSelect = { toggleSelection(entry.id) }, onDetails = { clearEditorFocus(); detailCallId = entry.id },
-                                        onEditNumber = { editNumber(entry.number) },
-                                        onDelete = { requestDelete(listOf(entry.id)) },
-                                        onCall = { requestCall(entry.number) }, onMessage = { composeMessage(entry.number) },
-                                        onWhatsApp = { openSocial(SocialApp.WHATSAPP, entry.number) }, onTelegram = { openSocial(SocialApp.TELEGRAM, entry.number) },
+                                        selected = group.ids.all { it in selectedCallIds },
+                                        onSelect = { toggleSelection(group.ids) }, onDetails = { clearEditorFocus(); detailCallId = group.latest.id },
+                                        onEditNumber = { editNumber(group.latest.number) },
+                                        onDeleteGroup = { requestDelete(group.ids) },
+                                        onCall = { requestCall(group.latest.number) }, onMessage = { composeMessage(group.latest.number) },
+                                        onWhatsApp = { openSocial(SocialApp.WHATSAPP, group.latest.number) }, onTelegram = { openSocial(SocialApp.TELEGRAM, group.latest.number) },
                                     )
+                                    }
                                 }
                             }
                         }
@@ -669,13 +834,6 @@ private fun SetupBanner(access: DeviceAccess, onClick: () -> Unit) {
             SIcon(Symbol.CHEVRON, color = MaterialTheme.colorScheme.onPrimaryContainer)
         }
     }
-}
-
-private fun matchesSearch(name: String, number: String, query: String): Boolean {
-    val term = query.trim()
-    if (term.isEmpty() || name.contains(term, ignoreCase = true) || number.contains(term)) return true
-    val digits = term.filter(Char::isDigit)
-    return digits.isNotEmpty() && term.none(Char::isLetter) && number.filter(Char::isDigit).contains(digits)
 }
 
 @Composable

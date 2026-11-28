@@ -12,14 +12,17 @@ import androidx.core.content.ContextCompat
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -28,7 +31,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToKey
-import androidx.compose.ui.test.performTextReplacement
 import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -60,7 +62,7 @@ class CallHistoryFlowTest {
     private val tabRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
 
     @Test
-    fun cancelPreservesRows_confirmDeletesOne_andEditOnlyFillsKeypad() {
+    fun groupedHistoryKeepsIndividualAndFrozenGroupDeletionScoped_andEditOnlyFillsKeypad() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         fun shell(command: String): String = ParcelFileDescriptor.AutoCloseInputStream(
@@ -87,29 +89,29 @@ class CallHistoryFlowTest {
         try {
             SyntheticHistory(context).use { fixture ->
                 val number = "+12025550179"
-                val selectedId = fixture.insert("Fixture delete target", number)
-                val editId = fixture.insert("Fixture edit target", number)
-                fixture.insert("Fixture untouched target", number)
+                val groupKey = "number:$number"
+                val selectedId = fixture.insert("Fixture incoming", number, CallLog.Calls.INCOMING_TYPE)
+                val outgoingId = fixture.insert("Fixture outgoing", number, CallLog.Calls.OUTGOING_TYPE)
+                val missedId = fixture.insert("Fixture missed", number, CallLog.Calls.MISSED_TYPE)
+                val unrelatedId = fixture.insert("Fixture other number", "+12025550181", CallLog.Calls.INCOMING_TYPE)
                 val before = fixture.rows()
-                assertEquals(3, before.size)
+                assertEquals(4, before.size)
 
                 compose.activityRule.scenario.recreate()
                 compose.onNode(tabRole and hasText("Recents")).performClick()
-                compose.waitUntil(10_000) {
-                    compose.onAllNodesWithText("Select").fetchSemanticsNodes().size == 1
-                }
-                searchHistory("Fixture delete target")
-                showRecord(selectedId, "Fixture delete target")
-                capturePreview(compose.onRoot(), "feature-history-filtered-row.png")
-                compose.onNodeWithText("More").performClick()
-                compose.onNodeWithText("Delete this call").performClick()
-                compose.onNodeWithText("Delete this call?").assertIsDisplayed()
+                showGroupAction(groupKey, "History")
+                compose.onAllNodesWithTag(groupTag(groupKey)).assertCountEquals(1)
+                compose.onNode(groupContent(groupKey, "3 calls · 1 incoming · 1 outgoing · 1 missed")).assertIsDisplayed()
+                capturePreview(compose.onRoot(), "feature-history-grouped-row.png")
+
+                requestIndividualDelete(groupKey, selectedId)
                 captureDisplayPreview("feature-history-delete-confirmation.png")
                 assertEquals("Opening confirmation must not write to call history", before, fixture.rows())
                 compose.onNodeWithText("Cancel").performClick()
+                waitForConfirmationToClose("Delete this call?")
                 try {
                     assertEquals("Cancel must preserve every inserted field", before, fixture.rows())
-                    showRecord(selectedId, "Fixture delete target")
+                    requestIndividualDelete(groupKey, selectedId)
                 } catch (failure: Throwable) {
                     // Preserve the original assertion; the post-suite launcher
                     // screenshot cannot show a failed dialog/IME transition.
@@ -117,29 +119,41 @@ class CallHistoryFlowTest {
                         .exceptionOrNull()?.let(failure::addSuppressed)
                     throw failure
                 }
-                compose.onNodeWithText("More").performClick()
-                compose.onNodeWithText("Delete this call").performClick()
                 compose.onNodeWithText("Delete").performClick()
                 compose.waitUntil(10_000) { selectedId !in fixture.rows() }
-                compose.waitUntil(10_000) {
-                    compose.onAllNodesWithText("Delete this call?").fetchSemanticsNodes().isEmpty()
-                }
+                waitForConfirmationToClose("Delete this call?")
+                val afterIndividual = before.filterKeys { it != selectedId }
                 assertEquals("Other calls for the same number must keep their original metadata",
-                    before.filterKeys { it != selectedId }, fixture.rows())
+                    afterIndividual, fixture.rows())
 
-                compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
-                compose.waitUntil(10_000) {
-                    compose.onAllNodesWithText("Select").fetchSemanticsNodes().size == 1
-                }
-                searchHistory("Fixture edit target")
-                showRecord(editId, "Fixture edit target")
-                compose.onNodeWithText("More").performClick()
+                showGroupAction(groupKey, "More")
+                compose.onNode(groupContent(groupKey, "2 calls · 0 incoming · 1 outgoing · 1 missed")).assertIsDisplayed()
+                compose.onNode(groupContent(groupKey, "More")).performClick()
+                compose.onNodeWithText("Delete group").performClick()
+                compose.onNodeWithText("Delete 2 calls?").assertIsDisplayed()
+                assertEquals("A group request must still wait for confirmation", afterIndividual, fixture.rows())
+
+                // A new same-number record arrives after the dialog freezes its
+                // two selected IDs, but before the user presses its Delete button.
+                val frozenIds = setOf(outgoingId, missedId)
+                val newId = fixture.insert("Fixture later incoming", number, CallLog.Calls.INCOMING_TYPE)
+                val expectedSurvivors = fixture.rows().filterKeys { it !in frozenIds }
+                assertEquals(setOf(unrelatedId, newId), expectedSurvivors.keys)
+                compose.onNodeWithText("Delete").performClick()
+                compose.waitUntil(10_000) { fixture.rows().keys.none { it in frozenIds } }
+                waitForConfirmationToClose("Delete 2 calls?")
+                assertEquals("Frozen group deletion must preserve the newly arrived call and the other number",
+                    expectedSurvivors, fixture.rows())
+
+                showGroupAction(groupKey, "More")
+                compose.onNode(groupContent(groupKey, "1 call · 1 incoming · 0 outgoing · 0 missed")).assertIsDisplayed()
+                compose.onNode(groupContent(groupKey, "More")).performClick()
                 compose.onNodeWithText("Edit number before call").performClick()
                 compose.onNode(tabRole and hasText("Keypad")).assertIsSelected()
                 compose.onNodeWithTag("dialer-number").assertTextContains(number).assertIsDisplayed()
                 compose.waitForIdle()
                 assertEquals("Edit must not change the original history records",
-                    before.filterKeys { it != selectedId }, fixture.rows())
+                    expectedSurvivors, fixture.rows())
                 assertFalse("Editing must not start an observed Telecom call", observedCall.get())
                 assertTrue(CallController.state.value.calls.isEmpty())
             }
@@ -148,39 +162,55 @@ class CallHistoryFlowTest {
         }
     }
 
-    private fun searchHistory(name: String) {
-        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
-        compose.onNode(hasSetTextAction()).performTextReplacement(name)
-        // Search changes the LazyColumn's item topology. Dismiss the IME before
-        // scrolling so its focus/viewport adjustment cannot bring the header back.
+    private fun groupTag(key: String): String = "history-group:$key"
+
+    private fun groupContent(key: String, text: String): SemanticsMatcher =
+        hasText(text) and hasAnyAncestor(hasTestTag(groupTag(key)))
+
+    private fun showGroupAction(key: String, action: String) {
         closeSoftKeyboard()
         compose.waitForIdle()
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("1 shown").fetchSemanticsNodes().size == 1
+            compose.onAllNodesWithTag("history-details-list").fetchSemanticsNodes().isEmpty()
         }
-        compose.onNode(hasSetTextAction()).assertTextContains(name)
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Select").fetchSemanticsNodes().size == 1
+        }
+        compose.onNode(hasScrollToIndexAction()).performScrollToKey(groupTag(key))
+        compose.waitForIdle()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag(groupTag(key)).fetchSemanticsNodes().size == 1
+        }
+        val target = groupContent(key, action)
+        compose.onNode(target).performScrollTo()
+        compose.waitForIdle()
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(target).fetchSemanticsNodes().size == 1 && compose.onNode(target).isDisplayed()
+        }
+        compose.onNode(target).assertIsDisplayed()
     }
 
-    private fun showRecord(id: Long, name: String) {
-        // A dismissed dialog can restore its previous editor focus and IME.
-        // Settle that window before choosing coordinates in the lazy list.
-        closeSoftKeyboard()
-        compose.waitForIdle()
-        // Address the exact fixture record, then fetch fresh semantics after the
-        // lazy list composes it. Never carry a child interaction through scrolling.
-        compose.onNode(hasScrollToIndexAction()).performScrollToKey("recent:$id")
-        compose.waitForIdle()
+    private fun requestIndividualDelete(groupKey: String, recordId: Long) {
+        showGroupAction(groupKey, "History")
+        compose.onNode(groupContent(groupKey, "History")).performClick()
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("More").fetchSemanticsNodes().size == 1
+            compose.onAllNodesWithTag("history-details-list").fetchSemanticsNodes().size == 1
         }
-        compose.onNode(hasText(name) and !hasSetTextAction()).assertIsDisplayed()
-        compose.onNodeWithText("More").performScrollTo()
+        compose.onNodeWithTag("history-details-list").performScrollToKey("detail:$recordId")
+        val deleteTag = "history-record-delete:$recordId"
+        compose.onNodeWithTag(deleteTag).performScrollTo()
         compose.waitForIdle()
+        compose.onNodeWithTag(deleteTag).assertIsDisplayed()
+        compose.onNodeWithTag(deleteTag).performClick()
+        compose.onNodeWithText("Delete this call?").assertIsDisplayed()
+    }
+
+    private fun waitForConfirmationToClose(title: String) {
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("More").fetchSemanticsNodes().size == 1 &&
-                compose.onNodeWithText("More").isDisplayed()
+            compose.onAllNodesWithText(title).fetchSemanticsNodes().isEmpty()
         }
-        compose.onNodeWithText("More").assertIsDisplayed()
+        compose.waitForIdle()
     }
 
     private data class FixtureRow(val name: String, val number: String, val date: Long, val duration: Long, val type: Int)
@@ -189,14 +219,15 @@ class CallHistoryFlowTest {
         private val resolver = context.contentResolver
         private val insertedIds = mutableListOf<Long>()
 
-        fun insert(name: String, number: String): Long {
+        fun insert(name: String, number: String, type: Int): Long {
             val values = ContentValues().apply {
                 put(CallLog.Calls.CACHED_NAME, name)
                 put(CallLog.Calls.NUMBER, number)
+                put(CallLog.Calls.COUNTRY_ISO, "US")
                 put(CallLog.Calls.NUMBER_PRESENTATION, TelecomManager.PRESENTATION_ALLOWED)
-                put(CallLog.Calls.DATE, 1_700_010_000_000L + insertedIds.size * 60_000L)
-                put(CallLog.Calls.DURATION, 12L + insertedIds.size)
-                put(CallLog.Calls.TYPE, CallLog.Calls.OUTGOING_TYPE)
+                put(CallLog.Calls.DATE, 1_700_010_000_000L + insertedIds.size * 86_400_000L)
+                put(CallLog.Calls.DURATION, if (type == CallLog.Calls.MISSED_TYPE) 0L else 12L + insertedIds.size)
+                put(CallLog.Calls.TYPE, type)
                 put(CallLog.Calls.NEW, 0)
             }
             val uri = checkNotNull(resolver.insert(CallLog.Calls.CONTENT_URI, values))

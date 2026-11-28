@@ -2,7 +2,7 @@
 
 A native Android phone app with AMOLED emerald, midnight blue, light and system appearances. Incoming calls use Android Telecom and the platform's call-notification path.
 
-**Version:** 2.4.0 preview · **Android:** 8.0+ (API 26) · **Target SDK:** Android 17 / API 37 · **Package for testing:** `com.scaller.premium.preview`.
+**Version:** 2.5.0 preview · **Android:** 8.0+ (API 26) · **Target SDK:** Android 17 / API 37 · **Package for testing:** `com.scaller.premium.preview`.
 
 This is a new implementation, not a patched copy of the old S Caller APK. It installs alongside the old app. The old app's private data and signing key are not reused.
 
@@ -11,7 +11,7 @@ This is a new implementation, not a patched copy of the old S Caller APK. It ins
 1. Open **Actions → Build S Caller APK**.
 2. Open the latest successful run (green check).
 3. Under **Artifacts**, download **S-Caller-Premium-APK**. You must be signed into GitHub to download workflow artifacts.
-4. Extract the ZIP and install `S-Caller-Premium-2.4.0-preview.apk` on your phone. If Android asks, allow installation from the browser or file manager that you used.
+4. Extract the ZIP and install `S-Caller-Premium-2.5.0-preview.apk` on your phone. If Android asks, allow installation from the browser or file manager that you used.
 5. Open **S Caller Premium** and tap the **Settings gear** at the top. Choose S Caller Premium under **Default phone app**, allow **Call notifications** and **Calling permission**, and check **Incoming call alerts** for high-priority alerts/pop on screen. Enable **Full-screen incoming calls** when Android offers that setting. Return to **Settings** and confirm **Call setup complete**. **Contacts** and **Call history** are optional access for saved caller details and recent calls. **Call history changes** is optional write access requested when you choose deletion; permission alone never deletes a record.
 6. Follow [the device test plan](docs/DEVICE_TEST_PLAN.md) before relying on this preview as your everyday phone app.
 
@@ -21,15 +21,15 @@ If a workflow is red, it did not produce a verified APK. Open the failed step in
 
 The workflow creates a debug-signed APK for personal testing. It does not publish a store release or use the old app's signing key. A fresh GitHub runner may use a different debug certificate; a later preview can require uninstalling the previous **Premium preview** first. This does not require uninstalling the old S Caller app. A production release needs an owner-controlled signing key stored outside the repository and completed device acceptance testing.
 
-The chat APK uses a retained preview signer shared with the chat-delivered **2.1.0, 2.2.0, 2.3.0 and 2.3.1** versions. GitHub's independently signed CI artifacts and the older 2.0.x chat previews have different certificates. See [the build report](docs/BUILD_STATUS.md) for the current artifact's verified identity, certificate and update compatibility; do not uninstall an existing copy unless its signer actually differs.
+The chat APK uses a retained preview signer shared with the chat-delivered **2.1.0, 2.2.0, 2.3.0, 2.3.1 and 2.4.0** versions. GitHub's independently signed CI artifacts and the older 2.0.x chat previews have different certificates. See [the build report](docs/BUILD_STATUS.md) for the current artifact's verified identity, certificate and update compatibility; do not uninstall an existing copy unless its signer actually differs.
 
-### Runtime incoming-call checks
+### Runtime call checks
 
-After compilation, the workflow installs that run's exact APK in a clean Android 17 emulator. The call test exercises real Android Telecom callbacks using virtual modem calls: locked-screen Answer/End Call, then incoming-call visibility and Decline after the app's background process is killed, followed by a two-call waiting/hold/swap scenario and capability-dependent conference checks. It saves screenshots, UI hierarchies, system diagnostics and a machine-readable result in the **Android-17-call-smoke-evidence** artifact. A separate Android 8 emulator runs the feature instrumentation to check the minimum supported version.
+After compilation, the workflow installs that run's exact APK in a clean Android 17 emulator. The call test exercises real Android Telecom callbacks using virtual modem calls: the visible keypad places the exact entered synthetic number and ends that call, then locked-screen Answer/End Call, then incoming-call visibility and Decline after the app's background process is killed, followed by a two-call waiting/hold/swap scenario and capability-dependent conference checks. It saves screenshots, UI hierarchies, system diagnostics and a machine-readable result in the **Android-17-call-smoke-evidence** artifact. A separate Android 8 emulator runs the feature instrumentation to check the minimum supported version.
 
 The workflow also runs Compose gesture, preference/navigation and external-intent checks before the call tests. The app and instrumentation APK are built together so their signatures match. Gesture checks use callbacks and external-app checks intercept launch intents; they do not place real outgoing calls or send messages. History-mutation tests provision the default Phone role on the disposable emulator, insert synthetic call-log rows and delete only their own returned IDs; real user history is never used. See [the current build report](docs/BUILD_STATUS.md) for actual results. The [2.0.2 baseline report](docs/BUILD_2.0.2.md) remains available separately.
 
-**2.4 update:** the keypad stays fixed while contact matches change; matches open in an explicit picker. Call history has More → Edit number before call / Delete this call, confirmed multi-select deletion, and saved-contact editing when one contact matches. Settings explains recording availability and offers general phone call settings; this APK does not record SIM calls or disable system announcements. See [2.4 behavior](docs/FEATURES_2.4.md).
+**2.5 update:** live name/number search has direct Call actions, and the fixed keypad preview offers separate fill-number and Call actions. Recents combines incoming, outgoing and missed events into one card per visible phone number. History shows individual events; More and History provide number editing, individual deletion and confirmed group deletion. Pending-call generations and a short dispatch guard prevent stale requests or rapid repeated taps from dialing an unintended or duplicate call. See [2.5 behavior](docs/FEATURES_2.5.md). The [previous 2.4 report](docs/BUILD_2.4.0.md) and [2.4 feature notes](docs/FEATURES_2.4.md) are retained.
 
 The owner-selected framed artwork remains in the launcher and app header. The previous icon verification is preserved in [BUILD_2.3.1.md](docs/BUILD_2.3.1.md).
 
@@ -50,7 +50,7 @@ A short or cancelled drag does not activate a swipe action, and normal vertical 
 - Full-screen incoming-call activity when Android allows it; heads-up call notification when Android chooses that presentation.
 - Incoming, outgoing and ongoing call screens; mute, available audio-output selection, hold/resume and DTMF keypad where supported by the call.
 - Multiple calls tracked separately so that a stale notification cannot act on a different call; capability-aware Hold & answer, Swap, Add call, Merge and conference participant controls.
-- Device contacts, actual loaded number counts and all call-log records currently exposed by Android, with permission-aware search, call-type filters, details, number editing and explicit selection/Copy/Share/Delete. Deletion requires the default Phone role, write permission and confirmation, and only removes the selected call-log IDs.
+- Device contacts, actual loaded number counts and all call-log records currently exposed by Android, with live name/number search, one Recents card per number, call-type filters, full group details, number editing and explicit selection/Copy/Share/Delete. Deletion requires the default Phone role, write permission and confirmation, and only removes the selected call-log IDs.
 - Persistent Favorites, photo editing through the phone's Contacts editor, and WhatsApp/Telegram chat shortcuts with explicit international-number validation.
 - Swipe right to call and left to compose an SMS from Contacts and Recents, with visible buttons and accessibility alternatives.
 - Outgoing calls through `TelecomManager.placeCall`; account selection when multiple calling accounts are available.
@@ -59,7 +59,7 @@ A short or cancelled drag does not activate a swipe action, and normal vertical 
 - Optional flip-to-silence, off by default. Saved-name announcement is also opt-in and device-dependent: Android can block speech during SIM ringing, so audible announcement is not a verified feature of this preview.
 - Device audio-effect capability information that distinguishes app-owned microphone sessions from carrier-controlled cellular call processing.
 
-The app has no internet permission, ad SDK, analytics, cloud database, call recording or online reverse-number lookup. Tapping a WhatsApp/Telegram shortcut explicitly passes that number to the chosen service through an official chat link; it never sends a message automatically. Unknown callers show their actual available number; names and pictures come from local contacts or Telecom. Saved-name announcements only use a trusted local contact match. See [2.4 keypad/history/recording behavior](docs/FEATURES_2.4.md), [2.3 feature behavior and carrier limits](docs/FEATURES_2.3.md) and [the retained 2.2 feature documentation](docs/FEATURES_2.2.md).
+The app has no internet permission, ad SDK, analytics, cloud database, call recording or online reverse-number lookup. Tapping a WhatsApp/Telegram shortcut explicitly passes that number to the chosen service through an official chat link; it never sends a message automatically. Unknown callers show their actual available number; names and pictures come from local contacts or Telecom. Saved-name announcements only use a trusted local contact match. See [2.5 search, dialing and grouped-history behavior](docs/FEATURES_2.5.md), [2.4 keypad/history/recording behavior](docs/FEATURES_2.4.md), [2.3 feature behavior and carrier limits](docs/FEATURES_2.3.md) and [the retained 2.2 feature documentation](docs/FEATURES_2.2.md).
 
 ## Incoming-call design
 

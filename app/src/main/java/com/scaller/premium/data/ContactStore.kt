@@ -20,6 +20,7 @@ data class ContactEntry(
     val photoUri: String?,
     val lookupKey: String? = null,
     val lastUpdatedTimestamp: Long = 0,
+    val canonicalNumber: String? = null,
 )
 
 data class RecentCall(
@@ -30,6 +31,7 @@ data class RecentCall(
     val timestamp: Long,
     val durationSeconds: Long,
     val numberPresentation: Int = TelecomManager.PRESENTATION_ALLOWED,
+    val canonicalNumber: String? = null,
 )
 
 internal data class CallerIdentity(val name: String, val photoUri: String?)
@@ -50,6 +52,8 @@ object ContactStore {
         try {
             val rows = mutableListOf<ContactEntry>()
             val seen = hashSetOf<Pair<Long, String>>()
+            val country = defaultHistoryCountry(context)
+            val canonical = hashMapOf<String, String?>()
             context.contentResolver.query(
                 phone, projection, null, null,
                 "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} COLLATE LOCALIZED ASC",
@@ -60,7 +64,8 @@ object ContactStore {
                     val number = cursor.getString(2).orEmpty()
                     if (number.isNotBlank() && seen.add(id to number.filterNot(Char::isWhitespace))) {
                         rows += ContactEntry(id, cursor.getString(1)?.takeIf(String::isNotBlank) ?: number,
-                            number, cursor.getString(3), cursor.getString(4), cursor.getLong(5))
+                            number, cursor.getString(3), cursor.getString(4), cursor.getLong(5),
+                            canonical.getOrPut(number) { canonicalHistoryNumber(number, country) })
                     }
                 }
             }
@@ -79,8 +84,11 @@ object ContactStore {
             CallLog.Calls._ID, CallLog.Calls.CACHED_NAME, CallLog.Calls.NUMBER,
             CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION,
             CallLog.Calls.NUMBER_PRESENTATION,
+            CallLog.Calls.COUNTRY_ISO,
         )
         val rows = mutableListOf<RecentCall>()
+        val defaultCountry = defaultHistoryCountry(context)
+        val canonical = hashMapOf<Pair<String, String?>, String?>()
         coroutineContext.ensureActive()
         // Read the history actually available from Android, without an arbitrary cap.
         // Provider failures propagate to the UI instead of pretending the history is empty.
@@ -95,9 +103,11 @@ object ContactStore {
                 val number = if (allowed) cursor.getString(2).orEmpty() else ""
                 val name = if (allowed) cursor.getString(1)?.takeIf(String::isNotBlank) ?: number.ifBlank { "Unknown caller" }
                     else "Private caller"
+                val country = historyCountryIso(cursor.getString(7)) ?: defaultCountry
                 rows += RecentCall(cursor.getLong(0), name, number, cursor.getInt(3),
                     if (cursor.isNull(4)) 0 else cursor.getLong(4),
-                    if (cursor.isNull(5)) -1 else cursor.getLong(5), cursor.getInt(6))
+                    if (cursor.isNull(5)) -1 else cursor.getLong(5), cursor.getInt(6),
+                    if (allowed) canonical.getOrPut(number to country) { canonicalHistoryNumber(number, country) } else null)
             }
         }
         rows

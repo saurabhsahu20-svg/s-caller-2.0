@@ -37,11 +37,7 @@ import com.scaller.premium.data.keypadSocialReady
 
 private data class KeypadMatchPicker(val number: String, val contacts: List<ContactEntry>)
 
-private fun cleanKeypadInput(value: String): String = value.filter {
-    Character.digit(it, 10) in 0..9 || it in "+*#,; -().\u00a0\u202f"
-}.take(100)
-
-/** Results never enter the keypad's layout or replace its number without an explicit choice. */
+/** Result changes never resize the reserved preview or choose a recipient automatically. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun DialerKeypad(
@@ -58,6 +54,8 @@ fun DialerKeypad(
     onMessage: () -> Unit,
     onWhatsApp: () -> Unit,
     onTelegram: () -> Unit,
+    onCallMatch: (ContactEntry) -> Unit,
+    onSearchContacts: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val focus = LocalFocusManager.current
@@ -81,10 +79,30 @@ fun DialerKeypad(
         focus.clearFocus()
         onNumber(value)
     }
+    fun appendDigit(value: String) {
+        // An imported draft may already exceed the keypad entry limit. Do not
+        // turn it into a different address by truncating it after another tap.
+        if (number.length < 100) changeNumber(number + value)
+    }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val compact = maxHeight < 560.dp || fontScale > 1.5f
         val numberHeight = if (fontScale > 1.3f) 96.dp else 76.dp
+        // Reserve four 48dp key rows before offering the full preview/shortcuts.
+        val compact = maxHeight < numberHeight + 484.dp || fontScale > 1.5f
+        val enoughDigits = number.codePoints().filter { Character.digit(it, 10) in 0..9 }.count() >= 2 && number.none { it in "*#,;" }
+        val visibleMatches = if (contactsAllowed && enoughDigits) matches else emptyList()
+        val matchLabel = when {
+            !contactsAllowed -> "Allow contacts"
+            !enoughDigits -> "Find contact"
+            visibleMatches.isEmpty() -> "No matches"
+            else -> "${visibleMatches.size} matches"
+        }
+        val matchDescription = if (contactsAllowed) "Show matching contacts" else "Allow contacts for matching"
+        fun showMatches() {
+            focus.clearFocus()
+            if (!contactsAllowed) onAllowContacts()
+            else picker = KeypadMatchPicker(number, visibleMatches.toList())
+        }
         Column(
             Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -120,27 +138,57 @@ fun DialerKeypad(
                     Text(accountLabel, modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.width(3.dp)); SIcon(Symbol.CHEVRON, Modifier.size(14.dp))
                 }
-                val enoughDigits = number.count { Character.digit(it, 10) in 0..9 } >= 2
                 TextButton(
-                    onClick = {
-                        focus.clearFocus()
-                        if (!contactsAllowed) onAllowContacts()
-                        else picker = KeypadMatchPicker(number, matches.toList())
-                    },
-                    enabled = !contactsAllowed || (enoughDigits && matches.isNotEmpty()),
-                    modifier = Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = if (contactsAllowed) "Show matching contacts" else "Allow contacts for matching" },
+                    onClick = { focus.clearFocus(); onSearchContacts() },
+                    modifier = Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = "Search contacts by name" },
                     contentPadding = PaddingValues(horizontal = 6.dp),
                 ) {
                     SIcon(Symbol.SEARCH, Modifier.size(18.dp)); Spacer(Modifier.width(5.dp))
-                    Text(
-                        when {
-                            !contactsAllowed -> "Allow contacts"
-                            !enoughDigits -> "Find contact"
-                            matches.isEmpty() -> "No matches"
-                            else -> "${matches.size} matches"
-                        },
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
+                    Text("Name search", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            // Height depends only on the viewport, never the number of results.
+            // Compact windows retain all digit keys and open results in the picker.
+            Surface(Modifier.fillMaxWidth().height(if (compact) 48.dp else 80.dp).testTag("dialer-match-preview"), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+                if (compact) {
+                    TextButton(
+                        onClick = ::showMatches,
+                        enabled = !contactsAllowed || visibleMatches.isNotEmpty(),
+                        modifier = Modifier.fillMaxSize().semantics { contentDescription = matchDescription },
+                    ) {
+                        Text(matchLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.weight(1f)); SIcon(Symbol.CHEVRON, Modifier.size(18.dp))
+                    }
+                } else {
+                    val contact = visibleMatches.firstOrNull()
+                    // Replacing a preview cancels an old pressed target rather
+                    // than delivering its release to a different contact.
+                    key(number, contact?.id, contact?.number) {
+                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                            if (contact != null) Column(
+                                Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Button, onClickLabel = "Use ${contact.name} number") { focus.clearFocus(); onPickMatch(contact) }.padding(horizontal = 12.dp),
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Text(contact.name.ifBlank { contact.number }, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(contact.number, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            } else Text(
+                                when { !contactsAllowed -> "Match saved names and numbers"; !enoughDigits -> "Type two digits to see matches"; else -> "Keep typing or search by name" },
+                                modifier = Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            )
+                            if (contact != null) IconButton(
+                                onClick = { focus.clearFocus(); onCallMatch(contact) },
+                                enabled = keypadCallReady(contact.number),
+                                modifier = Modifier.size(48.dp).testTag("dialer-match-call").semantics { contentDescription = "Call ${contact.name}, ${contact.number}" },
+                            ) { SIcon(Symbol.PHONE, color = MaterialTheme.colorScheme.primary) }
+                            else Spacer(Modifier.width(48.dp))
+                            TextButton(
+                                onClick = ::showMatches,
+                                enabled = !contactsAllowed || visibleMatches.isNotEmpty(),
+                                modifier = Modifier.width(72.dp).fillMaxHeight().semantics { contentDescription = matchDescription },
+                                contentPadding = PaddingValues(horizontal = 4.dp),
+                            ) { Text(matchLabel, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -167,8 +215,8 @@ fun DialerKeypad(
                                                 .background(MaterialTheme.colorScheme.surface)
                                                 .combinedClickable(
                                                     role = Role.Button,
-                                                    onClick = { changeNumber((number + digit).take(100)) },
-                                                    onLongClick = if (digit == "0") ({ changeNumber((number + "+").take(100)) }) else null,
+                                                    onClick = { appendDigit(digit) },
+                                                    onLongClick = if (digit == "0") ({ appendDigit("+") }) else null,
                                                 )
                                                 .semantics { contentDescription = when (digit) { "*" -> "Star"; "#" -> "Hash"; "0" -> "Zero, hold for plus"; else -> "$digit $letters" } }
                                                 .testTag("dialer-key-$digit"),
@@ -217,21 +265,18 @@ fun DialerKeypad(
             title = { Text("Choose a number") },
             text = {
                 Column {
-                    Text("Select a saved number to fill the keypad.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
-                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+                    Text("Tap a name to fill the keypad, or its phone button to call.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp).testTag("dialer-match-picker")) {
                         items(selected.contacts, key = { "match:${it.id}:${it.number}" }) { contact ->
-                            Row(
-                                Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Use ${contact.name} number") {
-                                    picker = null
-                                    onPickMatch(contact)
-                                }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                ContactAvatar(contact.name, contact.photoUri, 36.dp, revision = contact.lastUpdatedTimestamp)
-                                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                                    Text(contact.name, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text(contact.number, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Use ${contact.name} number") { picker = null; onPickMatch(contact) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    ContactAvatar(contact.name, contact.photoUri, 36.dp, revision = contact.lastUpdatedTimestamp)
+                                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                        Text(contact.name, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(contact.number, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
-                                SIcon(Symbol.CHEVRON, Modifier.size(16.dp), MaterialTheme.colorScheme.primary)
+                                IconButton(onClick = { picker = null; onCallMatch(contact) }, enabled = keypadCallReady(contact.number), modifier = Modifier.semantics { contentDescription = "Call ${contact.name}, ${contact.number}" }) { SIcon(Symbol.PHONE, color = MaterialTheme.colorScheme.primary) }
                             }
                         }
                     }
@@ -243,19 +288,24 @@ fun DialerKeypad(
 
     if (editingNumber) {
         val editorFocus = remember { FocusRequester() }
+        val draftValid = numberDraft.isEmpty() || (numberDraft.length <= 100 && keypadCallReady(numberDraft))
         AlertDialog(
             onDismissRequest = { editingNumber = false },
             title = { Text("Edit number") },
             text = {
                 LaunchedEffect(Unit) { editorFocus.requestFocus() }
                 OutlinedTextField(
-                    value = numberDraft, onValueChange = { numberDraft = cleanKeypadInput(it) },
+                    // Keep pasted content intact so validation cannot silently
+                    // turn an unsupported address into another phone number.
+                    value = numberDraft, onValueChange = { numberDraft = it },
                     label = { Text("Phone number") }, singleLine = true,
+                    isError = !draftValid,
+                    supportingText = if (!draftValid) ({ Text("Use a phone number or service code, up to 100 characters.") }) else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     modifier = Modifier.fillMaxWidth().focusRequester(editorFocus).testTag("dialer-number-editor"),
                 )
             },
-            confirmButton = { TextButton(onClick = { editingNumber = false; changeNumber(numberDraft) }) { Text("Use number") } },
+            confirmButton = { TextButton(onClick = { editingNumber = false; changeNumber(numberDraft) }, enabled = draftValid) { Text("Use number") } },
             dismissButton = { TextButton(onClick = { editingNumber = false }) { Text("Cancel") } },
         )
     }

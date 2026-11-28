@@ -3,6 +3,8 @@ package com.scaller.premium.data
 import android.provider.CallLog
 import android.telecom.TelecomManager
 
+private val canonicalHistoryNumber = Regex("\\+[1-9][0-9]{1,14}")
+
 enum class CallHistoryFilter(val title: String, val callType: Int?) {
     ALL("All", null), INCOMING("Incoming", CallLog.Calls.INCOMING_TYPE),
     OUTGOING("Outgoing", CallLog.Calls.OUTGOING_TYPE), MISSED("Missed", CallLog.Calls.MISSED_TYPE),
@@ -28,6 +30,26 @@ fun callHistoryCounts(calls: List<RecentCall>) = CallHistoryCounts(
 fun filterCallHistory(calls: List<RecentCall>, filter: CallHistoryFilter): List<RecentCall> =
     if (filter.callType == null) calls else calls.filter { it.type == filter.callType }
 
+/** A visible number's records, newest first; private/invalid records form singleton groups. */
+data class CallHistoryGroup(val key: String, val records: List<RecentCall>) {
+    init { require(records.isNotEmpty()) { "A call-history group must contain a record" } }
+
+    val latest: RecentCall get() = records.first()
+    val ids: List<Long> get() = records.map { it.id }
+    val counts: CallHistoryCounts get() = callHistoryCounts(records)
+}
+
+/** Group across call types and dates without inferring identity from a name or number suffix. */
+fun groupCallHistory(calls: List<RecentCall>): List<CallHistoryGroup> {
+    val newestFirst = calls.sortedWith(compareByDescending<RecentCall> { it.timestamp }.thenByDescending { it.id })
+    val groups = linkedMapOf<String, MutableList<RecentCall>>()
+    for (record in newestFirst) {
+        val key = record.visibleNumberKey()?.let { "number:$it" } ?: "record:${record.id}"
+        groups.getOrPut(key) { mutableListOf() }.add(record)
+    }
+    return groups.map { (key, records) -> CallHistoryGroup(key, records.toList()) }
+}
+
 /** Formatting is ignored, but country prefixes and every digit remain significant. */
 fun historyNumberKey(number: String): String? {
     val candidate = number.trim()
@@ -45,8 +67,13 @@ fun historyNumberKey(number: String): String? {
     return normalized.toString().takeIf { it.removePrefix("+").isNotEmpty() }
 }
 
-fun RecentCall.visibleNumberKey(): String? =
-    if (numberPresentation == TelecomManager.PRESENTATION_ALLOWED) historyNumberKey(number) else null
+fun RecentCall.visibleNumberKey(): String? {
+    if (numberPresentation != TelecomManager.PRESENTATION_ALLOWED) return null
+    val rawKey = historyNumberKey(number) ?: return null
+    // Only the reader's validated E164 value may bridge country-code formats.
+    // A canonical value must never expose an unavailable/invalid raw caller.
+    return canonicalNumber?.takeIf(canonicalHistoryNumber::matches) ?: rawKey
+}
 
 /** A withheld/invalid number can describe only this record, never a group of unknown callers. */
 fun historyForRecord(calls: List<RecentCall>, selected: RecentCall): List<RecentCall> {

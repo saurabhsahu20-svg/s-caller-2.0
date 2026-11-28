@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise real Telecom incoming calls on a disposable Android emulator only.
+"""Exercise real Telecom calls on a disposable Android emulator only.
 
 The installed preview APK is never replaced by a test double. Incoming events use
 the emulator's virtual modem; UI actions must change the live Telecom call state. This
@@ -31,6 +31,7 @@ PACKAGE = "com.scaller.premium.preview"
 MAIN = PACKAGE + "/com.scaller.premium.MainActivity"
 CALL = PACKAGE + "/com.scaller.premium.CallActivity"
 NUMBERS = ("15551230001", "15551230002", "15551230003", "15551230004")
+OUTGOING_NUMBER = "15551230005"
 TEST_PIN = "246810"
 REMOTE_XML = "/sdcard/scaller-smoke-window.xml"
 TELEPHONY_SERVICE = "com.android.phone/com.android.services.telephony.TelephonyConnectionService"
@@ -260,6 +261,22 @@ def matches_test_handle(handle: str, number: str) -> bool:
         return True
     masked = re.fullmatch(r"\*+([0-9]{2,})", value)
     return bool(masked and len(value) == len(number) and number.endswith(masked.group(1)))
+
+
+def visible_exact_number(tree: ET.Element, number: str) -> bool:
+    """Require the whole number on an app-owned view, never a redacted suffix.
+
+    The call screen renders the current Call.Details handle, independently of the
+    keypad draft. This corroborates the full destination when dumpsys masks it.
+    """
+    for node in tree.iter("node"):
+        if node.get("package") != PACKAGE or bounds(node) is None:
+            continue
+        value = node.get("text", "").strip()
+        if re.fullmatch(r"\+?[0-9 ()\-.\u00a0\u202f]+", value):
+            if re.sub(r"[+ ()\-.\u00a0\u202f]", "", value) == number:
+                return True
+    return False
 
 
 def bounds(node: ET.Element) -> tuple[int, int, int, int] | None:
@@ -619,6 +636,18 @@ class Harness:
             time.sleep(0.5)
         raise CheckFailure(f"No visible enabled clickable '{label}' control in the call screen")
 
+    def tap_main(self, label: str):
+        """Use a fresh main-screen control; never type through a shell call intent."""
+        if not self.is_resumed(MAIN):
+            raise CheckFailure(f"Main screen lost visibility before tapping {label}")
+        tree, xml = self.expect("fresh main hierarchy", self.dump_ui, category="automation")
+        target = control(tree, label)
+        if target is None:
+            raise CheckFailure(f"No visible enabled '{label}' control on the main screen")
+        rect = bounds(target)
+        self.output.joinpath(f"{self.stage}-before-{label.strip().lower().replace(' ', '-')}.xml").write_text(xml)
+        self.shell("input", "tap", str((rect[0] + rect[2]) // 2), str((rect[1] + rect[3]) // 2))
+
     def checkpoint(self, name: str, xml: str | None = None):
         if not self.guard_passed:
             return
@@ -704,6 +733,10 @@ class Harness:
             raise CheckFailure("Main app displayed a data-loading error despite granted permissions")
         self.checkpoint("01-main", xml)
         self.passed("app_launch_and_default_dialer_setup")
+        # Exercise real outgoing placement while the freshly prepared emulator is
+        # unlocked. Existing secure-keyguard scenarios below keep their own gates.
+        self.run_outgoing_call_case()
+        self.stage = "preflight"
         result = self.shell("locksettings", "set-pin", "--user", "0", TEST_PIN)
         if "Pin set" not in result:
             raise CheckFailure(f"Could not establish fresh emulator test PIN: {result}", "environment")
@@ -718,6 +751,81 @@ class Harness:
             raise CheckFailure("Emulator test PIN was not independently verified", "environment")
         self.pin_verified = True
         self.observe("credential_verification", {"user_id": 0, "verified": True, "method": "locksettings verify with nonempty test PIN during setup"})
+
+    def run_outgoing_call_case(self):
+        if not self.guard_passed or self.serial != "emulator-5554":
+            raise CheckFailure("Outgoing fixture requires the guarded disposable emulator", "environment")
+        if (self.shell("getprop", "ro.kernel.qemu").strip() != "1"
+                or self.shell("am", "get-current-user").strip() != "0"):
+            raise CheckFailure("Outgoing fixture is restricted to emulator owner user 0", "environment")
+        self.stage = "outgoing-keypad"
+        self.expect("empty Telecom call list before keypad dialing", lambda: not self.live_calls(), category="environment")
+        self.observe("outgoing_fixture", {
+            "number": OUTGOING_NUMBER,
+            "entry": "observed main keypad keys followed by the green Call button",
+            "injection": "none; the virtual modem handles the app's normal outgoing request",
+            "identity": "fresh cellular Telecom call plus full Call.Details number on CallActivity",
+        })
+        self.tap_main("Keypad")
+        tree, _ = self.expect("fresh keypad hierarchy", self.dump_ui, category="automation")
+        if control(tree, "Clear number") is not None:
+            self.tap_main("Clear number")
+        key_labels = {"0": "Zero, hold for plus", "1": "1 ", "2": "2 ABC", "3": "3 DEF",
+                      "4": "4 GHI", "5": "5 JKL", "6": "6 MNO", "7": "7 PQRS", "8": "8 TUV", "9": "9 WXYZ"}
+        for digit in OUTGOING_NUMBER:
+            self.tap_main(key_labels[digit])
+        tree, xml = self.expect("fresh entered-number hierarchy", self.dump_ui, category="automation")
+        if not visible_exact_number(tree, OUTGOING_NUMBER):
+            raise CheckFailure("Keypad did not retain the exact synthetic number entered through its keys")
+        self.checkpoint("01a-keypad-before-outgoing", xml)
+        if self.live_calls():
+            raise CheckFailure("Number entry created a call before the green Call button was tapped")
+        self.tap_main("Call")
+
+        first_call_id = None
+        changed_call_id = False
+        def fresh_outgoing_call():
+            nonlocal first_call_id, changed_call_id
+            calls = self.live_calls()
+            if not calls:
+                return None
+            if len(calls) != 1:
+                changed_call_id = True
+                raise CheckFailure("Keypad Call created an unexpected number of Telecom calls")
+            call = next(iter(calls.values()))
+            if first_call_id is None:
+                first_call_id = call["id"]
+            if call["id"] != first_call_id:
+                changed_call_id = True
+            if changed_call_id:
+                raise CheckFailure("The first keypad Telecom call was replaced or accompanied by another call")
+            if call["id"] in self.call_ids.values():
+                raise CheckFailure("Keypad Call did not create a fresh Telecom call ID")
+            if call["state"] not in ("DIALING", "ACTIVE"):
+                return None
+            self.validate_call_identity(call, OUTGOING_NUMBER)
+            return call
+
+        call = self.expect("keypad Call creating a fresh cellular DIALING or ACTIVE call", fresh_outgoing_call)
+        self.call_ids[OUTGOING_NUMBER] = call["id"]
+        self.record_call_state(OUTGOING_NUMBER, call["state"])
+        self.output.joinpath("outgoing-live-telecom.txt").write_text(self.output.joinpath("last-telecom.txt").read_text())
+        tree, xml = self.wait_controls("End call")
+        if not visible_exact_number(tree, OUTGOING_NUMBER):
+            raise CheckFailure("The real outgoing CallActivity did not show the exact dialed number")
+        if self.call_state(OUTGOING_NUMBER) not in ("DIALING", "ACTIVE"):
+            raise CheckFailure("Outgoing Telecom call was no longer dialing/active when its number was verified")
+        self.observe("outgoing_call", {"call_id": call["id"], "number": OUTGOING_NUMBER,
+                     "first_observed_state": call["state"], "full_number_verified_on_call_screen": True})
+        # Console list is diagnostic only: some modern modem versions retain a
+        # legacy console list implementation. It cannot substitute for Telecom.
+        self.output.joinpath("outgoing-modem-list.txt").write_text(self.emu("gsm", "list", check=False))
+        self.checkpoint("01b-outgoing-call", xml)
+        self.tap("End call")
+        self.expect("End call removing the exact outgoing Telecom call", lambda: self.call_state(OUTGOING_NUMBER) == "REMOVED")
+        self.expect("outgoing call screen closing", lambda: not self.is_resumed(CALL))
+        self.checkpoint("01c-outgoing-ended")
+        self.passed("keypad_call_places_exact_outgoing_virtual_call_and_ends_it")
 
     def sleep_locked(self, name: str):
         self.shell("input", "keyevent", "KEYCODE_SLEEP")
@@ -949,7 +1057,7 @@ class Harness:
                     session.cleanup()
                 except CheckFailure as error:
                     cleanup_errors.append(str(error))
-            for number in NUMBERS:
+            for number in (*NUMBERS, OUTGOING_NUMBER):
                 if number in self.remote_calls:
                     continue
                 try:
