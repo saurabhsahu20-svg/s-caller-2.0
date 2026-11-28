@@ -25,6 +25,7 @@ PREVIEWS = (
     "feature-keypad-stable-matches.png", "feature-keypad-compact.png",
     "feature-history-delete-confirmation.png",
     "feature-history-filtered-row.png",
+    "feature-history-post-cancel.png",
 )
 
 
@@ -54,6 +55,19 @@ def main() -> int:
     output = ""
     previews_cleared = False
     try:
+        # Only this guarded disposable emulator is changed. Native window/IME
+        # animations are outside Compose's test clock and can outlive node checks.
+        animation_scales = {}
+        summary["animation_scales"] = animation_scales
+        for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+            before = shell("settings", "get", "global", setting)
+            shell("settings", "put", "global", setting, "0")
+            during = shell("settings", "get", "global", setting)
+            animation_scales[setting] = {"before": before, "during": during}
+            if float(during) != 0.0:
+                raise RuntimeError("The disposable emulator did not disable " + setting)
+        (args.output / "instrumentation-animation-settings.json").write_text(
+            json.dumps(animation_scales, indent=2) + "\n", encoding="utf-8")
         # Provision before am instrument. Revoking/changing role permissions from
         # an instrumented test can kill its own process. This emulator is discarded
         # after CI; the following incoming-call smoke also uses this same dialer.

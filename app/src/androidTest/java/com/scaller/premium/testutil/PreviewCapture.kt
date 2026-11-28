@@ -6,6 +6,8 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Only synthetic fixtures / empty emulator screens are captured by these tests. */
 fun capturePreview(node: SemanticsNodeInteraction, filename: String) {
@@ -14,7 +16,12 @@ fun capturePreview(node: SemanticsNodeInteraction, filename: String) {
 
 /** Captures dialog windows on every supported API, including Android 8. */
 fun captureDisplayPreview(filename: String) {
-    val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()) {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val mainIdle = CountDownLatch(1)
+    instrumentation.waitForIdle { mainIdle.countDown() }
+    check(mainIdle.await(3, TimeUnit.SECONDS)) { "The emulator main thread did not become idle for capture" }
+    instrumentation.uiAutomation.waitForIdle(250L, 3_000L)
+    val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot()) {
         "Android could not capture the emulator display"
     }
     try {

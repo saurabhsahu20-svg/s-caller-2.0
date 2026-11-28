@@ -31,6 +31,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -109,6 +111,8 @@ private fun Color.luminanceValue(): Float = red * .2126f + green * .7152f + blue
 @Composable
 private fun DialerContent(requestedNumber: String?, requestSequence: Int, settings: AppSettings, preferences: AppPreferences) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     val owner = LocalLifecycleOwner.current
     val snack = remember { SnackbarHostState() }
@@ -243,8 +247,15 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             .onFailure { message("Sharing is unavailable. Try copying a smaller selection instead.") }
     }
 
+    fun clearEditorFocus() {
+        // An editor behind a dialog must not reclaim focus and pull the list
+        // back to its search field when the dialog closes.
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+    }
     fun editNumber(number: String) {
         if (number.isBlank()) return
+        clearEditorFocus()
         // Editing a history number must never continue a previous pending call.
         pendingCall = null
         waitingPermission = false
@@ -267,6 +278,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     }
     fun requestDelete(ids: Collection<Long>) {
         if (deletingHistory) return
+        clearEditorFocus()
         access = DeviceAccess.read(context)
         if (!access.defaultPhone || !access.history) {
             showSettings()
@@ -629,7 +641,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                                     CallHistoryCard(entry, settings.swipeEnabled,
                                         selectionMode = selectionMode && destination == Destination.RECENTS,
                                         selected = entry.id in selectedCallIds,
-                                        onSelect = { toggleSelection(entry.id) }, onDetails = { detailCallId = entry.id },
+                                        onSelect = { toggleSelection(entry.id) }, onDetails = { clearEditorFocus(); detailCallId = entry.id },
                                         onEditNumber = { editNumber(entry.number) },
                                         onDelete = { requestDelete(listOf(entry.id)) },
                                         onCall = { requestCall(entry.number) }, onMessage = { composeMessage(entry.number) },

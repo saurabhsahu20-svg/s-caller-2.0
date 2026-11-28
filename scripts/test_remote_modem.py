@@ -4,10 +4,19 @@ import socket
 import unittest
 from unittest import mock
 
-from emulator_smoke import CheckFailure, NUMBERS, RemoteModemCall, parse_modem_host_port, remote_call_packet
+from emulator_smoke import CheckFailure, NUMBERS, RemoteModemCall, modem_trace_ports, parse_modem_host_port, remote_call_packet
 
 
 class RemoteModemTransportTest(unittest.TestCase):
+    def test_passive_trace_uses_only_observed_unique_loopback_modem_ports(self):
+        host = "DEBUG | started modem simulator host server at port: 42222\n"
+        guest = 'INFO | "socket,port=43333,host=::1,nowait,nodelay,reconnect=10,ipv6,id=modem"\n'
+        self.assertEqual(modem_trace_ports(host + guest + guest), (42222, 43333))
+        for invalid in ("", guest.replace("::1", "example.com"), guest.replace("43333", "22"),
+                        guest.replace("43333", "42222"), guest + guest.replace("43333", "44444")):
+            with self.subTest(guest=invalid), self.assertRaises(CheckFailure):
+                modem_trace_ports(host + invalid)
+
     def test_port_comes_only_from_unique_host_listener_log(self):
         log = (
             "DEBUG | guest modem port: 41111\n"

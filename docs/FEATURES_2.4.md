@@ -19,6 +19,8 @@ In **Recents**, open **More** on a call card:
 
 The details sheet also offers these actions. **Edit saved contact** opens the phone's Contacts editor only when exactly one saved contact ID matches the number. A shared number belonging to several contacts does not silently choose an arbitrary editor target.
 
+Opening call details, a deletion confirmation or the keypad for editing releases the search field's focus and hides its keyboard. Returning from a dialog can then keep the call row in view instead of scrolling back to the focused search field.
+
 For multiple entries, use **Select**, choose the rows, then **Delete selected calls**. A private/withheld-number entry can be deleted even though its number cannot be copied, edited or called. Copy and Share still use only available numbers.
 
 ### Deletion scope and access

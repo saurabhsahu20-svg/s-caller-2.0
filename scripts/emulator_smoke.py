@@ -11,10 +11,14 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
+import pwd
 import re
 import select
 import shlex
+import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -54,6 +58,19 @@ def parse_modem_host_port(text: str) -> int:
     if not 1024 <= port <= 65535:
         raise CheckFailure("Emulator modem HOST port is outside the permitted unprivileged TCP range", "environment")
     return port
+
+
+def modem_trace_ports(text: str) -> tuple[int, int]:
+    """Only the current emulator's observed HOST and loopback guest/RIL ports."""
+    host = parse_modem_host_port(text)
+    guests = set(re.findall(r'\bsocket,port=([0-9]{1,5}),host=(?:::1|127\.0\.0\.1),'
+                            r'nowait,nodelay,reconnect=10,(?:ipv6,)?id=modem\b', text))
+    if len(guests) != 1:
+        raise CheckFailure("No unique loopback modem guest port in emulator startup log", "environment")
+    guest = int(guests.pop())
+    if not 1024 <= guest <= 65535 or guest == host:
+        raise CheckFailure("Invalid or overlapping modem trace ports", "environment")
+    return host, guest
 
 
 def remote_call_packet(number: str, state: int, *, handshake: bool = False) -> bytes:
@@ -285,6 +302,8 @@ class Harness:
         self.remote_events = []
         self.logcat_process = None
         self.logcat_stream = None
+        self.modem_trace_process = None
+        self.modem_trace_stream = None
         self.stage = "preflight"
         self.record = {
             "started_at": utc_now(), "serial": serial, "package": PACKAGE,
@@ -295,6 +314,56 @@ class Harness:
             "limits": ["No physical-device or Motorola firmware test", "No real carrier call", "No call audio test"],
         }
         self.command_log = self.output / "commands.log"
+
+    def start_optional_modem_trace(self):
+        # Passive diagnostics only: no dependency installation, socket connection,
+        # state command, or alternative success oracle. Never changes test gates.
+        trace = {"status": "unavailable", "at": utc_now(), "packet_limit": 4096, "snaplen": 2048}
+        self.record["modem_wire_trace"] = trace
+        try:
+            if not self.guard_passed:
+                raise RuntimeError("Disposable-emulator guard has not passed")
+            executable = shutil.which("tcpdump")
+            if not executable:
+                raise RuntimeError("tcpdump is not installed; existing diagnostics remain active")
+            ports = modem_trace_ports(self.output.joinpath("emulator.log").read_text(encoding="utf-8", errors="replace"))
+            prefix = []
+            if os.geteuid() != 0:
+                sudo = shutil.which("sudo")
+                if not sudo:
+                    raise RuntimeError("No noninteractive capture privilege helper is available")
+                prefix = [sudo, "-n"]
+            capture_filter = f"tcp and (port {ports[0]} or port {ports[1]})"
+            command = prefix + [executable, "-i", "lo", "-n", "-U", "-s", "2048", "-c", "4096",
+                "-Z", pwd.getpwuid(os.getuid()).pw_name,
+                "-w", str(self.output.joinpath("modem-wire.pcap").resolve()), capture_filter]
+            self.modem_trace_stream = self.output.joinpath("modem-wire-capture.txt").open("wb")
+            self.modem_trace_process = subprocess.Popen(command, stdout=subprocess.DEVNULL,
+                stderr=self.modem_trace_stream, start_new_session=True)
+            trace.update(status="started", ports=list(ports), interface="lo", command=command,
+                         source="this run's emulator.log", max_packet_bytes=4096 * (2048 + 16) + 24)
+        except (OSError, RuntimeError, ValueError) as error:
+            trace["reason"] = str(error)
+
+    def stop_optional_modem_trace(self):
+        trace = self.record.get("modem_wire_trace", {})
+        try:
+            process = self.modem_trace_process
+            if process is not None:
+                if process.poll() is None:
+                    os.killpg(process.pid, signal.SIGINT)
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait(timeout=3)
+                trace.update(status="captured" if process.returncode == 0 else "unavailable",
+                             exit_code=process.returncode, finished_at=utc_now())
+        except (OSError, subprocess.SubprocessError) as error:
+            trace.update(status="unavailable", stop_error=str(error))
+        finally:
+            if self.modem_trace_stream is not None:
+                self.modem_trace_stream.close()
 
     def adb_command(self, *args: str, check: bool = True, timeout: int = 25, binary: bool = False):
         command = [self.adb, "-s", self.serial, *args]
@@ -584,6 +653,7 @@ class Harness:
         self.guard_passed = True
         if self.shell("am", "get-current-user").strip() != "0":
             raise CheckFailure("Disposable emulator must be running owner user 0", "environment")
+        self.start_optional_modem_trace()
         self.observe("device", {name: self.shell("getprop", name).strip() for name in (
             "ro.build.version.release", "ro.build.version.sdk", "ro.build.fingerprint", "ro.product.model")})
         self.shell("logcat", "-b", "main", "-b", "system", "-b", "crash", "-b", "radio", "-c")
@@ -901,6 +971,7 @@ class Harness:
                 self.logcat_process.wait(timeout=5)
         if self.logcat_stream is not None:
             self.logcat_stream.close()
+        self.stop_optional_modem_trace()
         self.record["finished_at"] = utc_now()
         self.output.joinpath("summary.json").write_text(json.dumps(self.record, indent=2) + "\n", encoding="utf-8")
 

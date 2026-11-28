@@ -18,12 +18,14 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextReplacement
@@ -105,9 +107,16 @@ class CallHistoryFlowTest {
                 captureDisplayPreview("feature-history-delete-confirmation.png")
                 assertEquals("Opening confirmation must not write to call history", before, fixture.rows())
                 compose.onNodeWithText("Cancel").performClick()
-                assertEquals("Cancel must preserve every inserted field", before, fixture.rows())
-
-                showRecord(selectedId, "Fixture delete target")
+                try {
+                    assertEquals("Cancel must preserve every inserted field", before, fixture.rows())
+                    showRecord(selectedId, "Fixture delete target")
+                } catch (failure: Throwable) {
+                    // Preserve the original assertion; the post-suite launcher
+                    // screenshot cannot show a failed dialog/IME transition.
+                    runCatching { captureDisplayPreview("feature-history-post-cancel.png") }
+                        .exceptionOrNull()?.let(failure::addSuppressed)
+                    throw failure
+                }
                 compose.onNodeWithText("More").performClick()
                 compose.onNodeWithText("Delete this call").performClick()
                 compose.onNodeWithText("Delete").performClick()
@@ -153,6 +162,10 @@ class CallHistoryFlowTest {
     }
 
     private fun showRecord(id: Long, name: String) {
+        // A dismissed dialog can restore its previous editor focus and IME.
+        // Settle that window before choosing coordinates in the lazy list.
+        closeSoftKeyboard()
+        compose.waitForIdle()
         // Address the exact fixture record, then fetch fresh semantics after the
         // lazy list composes it. Never carry a child interaction through scrolling.
         compose.onNode(hasScrollToIndexAction()).performScrollToKey("recent:$id")
@@ -161,6 +174,12 @@ class CallHistoryFlowTest {
             compose.onAllNodesWithText("More").fetchSemanticsNodes().size == 1
         }
         compose.onNode(hasText(name) and !hasSetTextAction()).assertIsDisplayed()
+        compose.onNodeWithText("More").performScrollTo()
+        compose.waitForIdle()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("More").fetchSemanticsNodes().size == 1 &&
+                compose.onNodeWithText("More").isDisplayed()
+        }
         compose.onNodeWithText("More").assertIsDisplayed()
     }
 
