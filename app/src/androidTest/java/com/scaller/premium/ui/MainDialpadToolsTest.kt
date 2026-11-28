@@ -55,18 +55,21 @@ class MainDialpadToolsTest {
 
     private fun openKeypad() = compose.onNode(tabRole and hasText("Keypad")).performClick()
     private fun openTools() = compose.onNodeWithContentDescription("More number actions").performClick()
+    private fun menuAction(label: String) = compose.onNode(
+        hasText(label) and hasAnyAncestor(hasTestTag("dialer-number-actions")),
+    )
 
     @Test fun explicitPasteFillsTheExactDraft_andInvalidClipboardDoesNotReplaceIt() {
         openKeypad()
         val number = "+१ (५५५) १२३-०००७"
         compose.runOnIdle { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Fixture number", number)) }
         openTools()
-        compose.onNodeWithText("Paste number").performClick()
+        menuAction("Paste number").performScrollTo().performClick()
         compose.onNodeWithTag("dialer-number").assertTextContains(number)
         compose.onNodeWithTag("dialer-call").assertIsDisplayed().assertIsEnabled()
         compose.runOnIdle { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Invalid fixture", "123\n456")) }
         openTools()
-        compose.onNodeWithText("Paste number").performClick()
+        menuAction("Paste number").performScrollTo().performClick()
         compose.onNodeWithTag("dialer-number").assertTextContains(number)
         compose.runOnIdle { assertTrue(com.scaller.premium.telecom.CallController.state.value.calls.isEmpty()) }
     }
@@ -74,7 +77,7 @@ class MainDialpadToolsTest {
     @Test fun speedDialAssignmentThroughActualApp_persistsAndCanBeRemovedWithoutCalling() {
         openKeypad()
         openTools()
-        compose.onNodeWithText("Speed dial").performClick()
+        menuAction("Speed dial").performScrollTo().performClick()
         compose.onNodeWithTag("speed-dial-slot-2").performClick()
         compose.onNodeWithTag("speed-dial-name").performTextReplacement("Fixture quick call")
         compose.onNodeWithTag("speed-dial-number").performTextReplacement("+15551230007")
@@ -84,8 +87,8 @@ class MainDialpadToolsTest {
         compose.onNodeWithContentDescription("Close speed dial").performClick()
         compose.activityRule.scenario.recreate()
         openTools()
-        compose.onNodeWithText("Speed dial").performClick()
-        compose.onNodeWithText("Fixture quick call").assertIsDisplayed()
+        menuAction("Speed dial").performScrollTo().performClick()
+        compose.onNodeWithTag("speed-dial-slot-2").assertIsDisplayed().assertTextContains("Fixture quick call")
         compose.onNodeWithTag("speed-dial-slot-2").performClick()
         compose.onNodeWithTag("speed-dial-remove").performScrollTo().performClick()
         compose.runOnIdle {

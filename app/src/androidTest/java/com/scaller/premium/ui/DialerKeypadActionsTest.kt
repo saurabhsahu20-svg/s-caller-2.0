@@ -16,6 +16,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -121,22 +124,22 @@ class DialerKeypadActionsTest {
         number.value = "*#06#"
         show()
         compose.onNodeWithContentDescription("More number actions").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Message").assertIsNotEnabled()
-        compose.onNodeWithText("Save to contacts").performScrollTo().assertIsNotEnabled()
-        compose.onNodeWithText("Last outgoing number").performScrollTo().assertIsNotEnabled()
-        compose.onNodeWithText("Paste number").performScrollTo().assertIsEnabled().performClick()
+        menuAction("Message").assertIsNotEnabled()
+        menuAction("Save to contacts").performScrollTo().assertIsNotEnabled()
+        menuAction("Last outgoing number").performScrollTo().assertIsNotEnabled()
+        menuAction("Paste number").performScrollTo().assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(1, pastes); assertEquals("*#06#", number.value); assertTrue(saves.isEmpty()); assertEquals(0, calls) }
 
         val exactNumber = "+९१ (९८७६५) ४३२१०"
         compose.runOnIdle { number.value = exactNumber; lastOutgoing.value = true }
         compose.onNodeWithContentDescription("More number actions").performClick()
-        compose.onNodeWithText("Save to contacts").performScrollTo().assertIsEnabled()
+        menuAction("Save to contacts").performScrollTo().assertIsEnabled()
         captureDisplayPreview("feature-keypad-number-actions.png")
-        compose.onNodeWithText("Save to contacts").performClick()
+        menuAction("Save to contacts").performClick()
         compose.runOnIdle { assertEquals(listOf(exactNumber), saves); assertEquals(exactNumber, number.value); assertEquals(0, calls) }
 
         compose.onNodeWithContentDescription("More number actions").performClick()
-        compose.onNodeWithText("Last outgoing number").performScrollTo().assertIsEnabled().performClick()
+        menuAction("Last outgoing number").performScrollTo().assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(1, redials); assertEquals("+15551230088", number.value); assertEquals(0, calls) }
         compose.onNodeWithTag("dialer-call").performClick()
         compose.runOnIdle { assertEquals(1, calls) }
@@ -156,6 +159,10 @@ class DialerKeypadActionsTest {
         compose.onNodeWithText("Number actions").assertDoesNotExist()
         compose.runOnIdle { assertTrue(saves.isEmpty()); assertEquals(0, pastes); assertEquals(0, redials); assertEquals(0, calls) }
     }
+
+    private fun menuAction(label: String) = compose.onNode(
+        hasText(label) and hasAnyAncestor(hasTestTag("dialer-number-actions")),
+    )
 
     private fun assertSameBounds(expected: Rect, actual: Rect) {
         assertEquals(expected.left, actual.left, 1f)
