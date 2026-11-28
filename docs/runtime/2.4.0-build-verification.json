@@ -1,0 +1,110 @@
+{
+  "source_commit": "3fdfbfdd685c2d81eda1ed8fa2d75ba8a1641dea",
+  "workflow_run": 46096667882,
+  "build_job": 140829479633,
+  "build_job_conclusion": "success",
+  "unit_test_summary": {
+    "tests": 88,
+    "failures": 0,
+    "skipped": 0
+  },
+  "policy_test_summary": {
+    "tests": 34,
+    "failures": 0,
+    "skipped": 0
+  },
+  "lint_issues": {
+    "Fatal": 0,
+    "Error": 0,
+    "Warning": 23
+  },
+  "apk_identity": {
+    "ci_sha256": "a948130ddb8f77df56c54c9a26436a59413a5224b3580d89725df1c32962fd22",
+    "filename": "S-Caller-Premium-2.4.0-preview.apk",
+    "size_bytes": 11345600,
+    "sha256": "9b7d3ea46156b8ed31ec5b7d84e4962c1739c1097d2d8dea2442a9f56fcdb649",
+    "certificate_sha256": "bb734212d7dc70253bc443a460969797cd987938287fbb14ada19d5f2471a92f",
+    "signature_schemes": [
+      "v2",
+      "v3"
+    ],
+    "package": "com.scaller.premium.preview",
+    "version_name": "2.4.0-preview",
+    "version_code": 20400,
+    "min_sdk": 26,
+    "target_sdk": 37,
+    "byte_identical_non_meta_inf_entries": 70,
+    "icon_packaged_entry": "res/drawable-nodpi-v4/s_caller_icon_foreground.jpg",
+    "icon_sha256": "df423e57ca45dbe9cae3e1c7921405634e1bc2350f6dd2553c6d87ad7726d0b1",
+    "icon_matches_original_upload_bytes": true
+  },
+  "artifacts": {
+    "apk": {
+      "id": 15242734086,
+      "zip_sha256": "4e109933c6a7ff22eb359604240b98c7d50107215cc364144418a18d55f5bcd1"
+    },
+    "verification_reports": {
+      "id": 15244020477,
+      "zip_sha256": "a8f76d6672a0234bf6a240629b56623f3576a08b8172e191f3f2043a6654ea8d"
+    },
+    "android8": {
+      "id": 15244016132,
+      "zip_sha256": "5111261e7529449c22372a1a372954e0bb6250a5d13458f82b4c2a1699ff5c15"
+    },
+    "android17": {
+      "id": 15244211302,
+      "zip_sha256": "44c355599a8bcba582c6fb930ee8f68c85ae5e755bec22e14177dc9330768fb2"
+    }
+  },
+  "scope": "Stable bounded keypad and explicit contact selection; confirmed exact-ID history deletion and edit-before-call; truthful recording availability; search-focus release before history dialogs.",
+  "workflow_conclusion": "success",
+  "android8_job": 140830385747,
+  "android17_job": 140830385720,
+  "python_parser_transport_tests": 14,
+  "runtime_summary": {
+    "tests": 12,
+    "passed": 12,
+    "failed": 0,
+    "not_exercised": 0,
+    "cleanup_errors": []
+  },
+  "prior_failed_runs": [
+    46093950809,
+    46094704246,
+    46095508856
+  ],
+  "prior_radio_failure": "46095508856: app Answer reached Telecom and RIL; subsequent radio call list was empty. Exact emulator defect not identified. No app call-control or injection change was made for this failure.",
+  "modem_wire_trace": {
+    "status": "captured",
+    "at": "2026-11-28T02:19:13.556236+00:00",
+    "packet_limit": 4096,
+    "snaplen": 2048,
+    "ports": [
+      46151,
+      36403
+    ],
+    "interface": "lo",
+    "command": [
+      "/usr/bin/sudo",
+      "-n",
+      "/usr/bin/tcpdump",
+      "-i",
+      "lo",
+      "-n",
+      "-U",
+      "-s",
+      "2048",
+      "-c",
+      "4096",
+      "-Z",
+      "runner",
+      "-w",
+      "/home/runner/work/s-caller-2.0/s-caller-2.0/qa-results/modem-wire.pcap",
+      "tcp and (port 46151 or port 36403)"
+    ],
+    "source": "this run's emulator.log",
+    "max_packet_bytes": 8454168,
+    "exit_code": 0,
+    "finished_at": "2026-11-28T02:20:28.002220+00:00"
+  }
+}

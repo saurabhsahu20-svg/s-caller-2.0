@@ -1,0 +1,86 @@
+{
+  "started_at": "2026-11-28T02:02:21.017109+00:00",
+  "serial": "emulator-5554",
+  "package": "com.scaller.premium.preview",
+  "status": "failed",
+  "tests": [
+    {
+      "name": "app_launch_and_default_dialer_setup",
+      "status": "passed",
+      "at": "2026-11-28T02:02:30.325483+00:00"
+    },
+    {
+      "name": "locked_incoming_wakes_screen_and_shows_correct_controls",
+      "status": "passed",
+      "at": "2026-11-28T02:02:39.522998+00:00"
+    }
+  ],
+  "observations": {
+    "device": {
+      "ro.build.version.release": "17",
+      "ro.build.version.sdk": "37",
+      "ro.build.fingerprint": "google/sdk_gphone64_x86_64/emu64xa:17/CE2A.260420.051.A3/16571990:userdebug/dev-keys",
+      "ro.product.model": "sdk_gphone64_x86_64"
+    },
+    "virtual_modem": "gsm voice state: home\r\ngsm data state:  home\r\nOK\r\n",
+    "credential_verification": {
+      "user_id": 0,
+      "verified": true,
+      "method": "locksettings verify with nonempty test PIN during setup"
+    },
+    "02-before-locked-call": {
+      "showing": "true",
+      "occluded": "false",
+      "screenState": "SCREEN_STATE_OFF",
+      "interactiveState": "INTERACTIVE_STATE_SLEEP",
+      "credentialVerified": "true",
+      "deviceLocked": "true"
+    },
+    "03-locked-incoming": {
+      "number": "15551230001",
+      "telecom_call_id": "TC@1",
+      "telecom_handle": "tel:*********01",
+      "seconds_until_controls": 5.42,
+      "keyguard": {
+        "showing": "true",
+        "occluded": "true",
+        "screenState": "SCREEN_STATE_ON",
+        "interactiveState": "INTERACTIVE_STATE_AWAKE",
+        "credentialVerified": "true",
+        "deviceLocked": "true"
+      }
+    }
+  },
+  "call_state_source": "fresh dumpsys telecom CallsManager.mCalls only",
+  "call_transitions": [
+    {
+      "at": "2026-11-28T02:02:33.812003+00:00",
+      "number": "15551230001",
+      "call_id": "TC@1",
+      "state": "RINGING"
+    },
+    {
+      "at": "2026-11-28T02:02:42.076163+00:00",
+      "number": "15551230001",
+      "call_id": "TC@1",
+      "state": "ANSWERED"
+    },
+    {
+      "at": "2026-11-28T02:02:42.951649+00:00",
+      "number": "15551230001",
+      "call_id": "TC@1",
+      "state": "REMOVED"
+    }
+  ],
+  "remote_modem_events": [],
+  "limits": [
+    "No physical-device or Motorola firmware test",
+    "No real carrier call",
+    "No call audio test"
+  ],
+  "failure_stage": "locked-answer",
+  "failure_category": "product_assertion",
+  "failure": "Timed out waiting for Answer making the same Telecom call ACTIVE",
+  "cleanup_errors": [],
+  "finished_at": "2026-11-28T02:03:17.959879+00:00"
+}
