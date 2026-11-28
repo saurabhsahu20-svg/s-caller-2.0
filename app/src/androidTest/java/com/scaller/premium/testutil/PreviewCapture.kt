@@ -12,6 +12,18 @@ fun capturePreview(node: SemanticsNodeInteraction, filename: String) {
     savePreviewBitmap(node.captureToImage().asAndroidBitmap(), filename)
 }
 
+/** Captures dialog windows on every supported API, including Android 8. */
+fun captureDisplayPreview(filename: String) {
+    val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()) {
+        "Android could not capture the emulator display"
+    }
+    try {
+        savePreviewBitmap(bitmap, filename)
+    } finally {
+        bitmap.recycle()
+    }
+}
+
 fun savePreviewBitmap(bitmap: Bitmap, filename: String) {
     require(filename.matches(Regex("feature-[a-z-]+\\.png")))
     val directory = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "qa")

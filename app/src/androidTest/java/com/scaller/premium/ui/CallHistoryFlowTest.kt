@@ -18,7 +18,6 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -34,6 +33,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.scaller.premium.MainActivity
 import com.scaller.premium.data.CallHistoryActions
 import com.scaller.premium.telecom.CallController
+import com.scaller.premium.testutil.captureDisplayPreview
 import com.scaller.premium.testutil.capturePreview
 import java.io.Closeable
 import java.util.concurrent.atomic.AtomicBoolean
@@ -102,7 +102,7 @@ class CallHistoryFlowTest {
                 compose.onNodeWithText("More").performClick()
                 compose.onNodeWithText("Delete this call").performClick()
                 compose.onNodeWithText("Delete this call?").assertIsDisplayed()
-                capturePreview(compose.onNode(isDialog()), "feature-history-delete-confirmation.png")
+                captureDisplayPreview("feature-history-delete-confirmation.png")
                 assertEquals("Opening confirmation must not write to call history", before, fixture.rows())
                 compose.onNodeWithText("Cancel").performClick()
                 assertEquals("Cancel must preserve every inserted field", before, fixture.rows())
