@@ -1,6 +1,6 @@
-# Incoming and multiple-call checks on an Android emulator
+# Outgoing, incoming and multiple-call checks on an Android emulator
 
-These checks exercise the installed APK through Android Telecom and the emulator's virtual modem. They address the gap left by compilation and pure policy tests: whether incoming calls produce visible controls and whether those controls change the actual platform calls.
+These checks exercise the installed APK through Android Telecom and the emulator's virtual modem. They address the gap left by compilation and pure policy tests: whether keypad dialing reaches the intended virtual number, incoming calls produce visible controls, and those controls change the actual platform calls.
 
 **This file is a test plan, not a pass report.** The workflow run, `qa-results/summary.json`, screenshots and diagnostic records establish what happened. Physical Motorola Edge 60 Pro acceptance remains separate in [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md).
 
@@ -23,6 +23,8 @@ The runner must have usable KVM, and `emulator -accel-check` should succeed befo
 
 The harness operates only on the disposable emulator. It selects S Caller Premium as the default Phone app, grants the runtime permissions used by these cases, and enables full-screen notification access for the test. This establishes the expected precondition; it does not prove that a real user's setup is correct.
 
+Before setting the test PIN, the outgoing case opens the visible keypad, types the fixed synthetic number `15551230005`, verifies the full field and an empty live call list, and taps Call. It does not inject DIALING or ACTIVE. Android and the virtual modem process the app's normal outgoing request. The harness requires one fresh cellular Telecom call ID in DIALING or ACTIVE, corroborates its complete number on the actual call screen, taps End call, and requires that ID to disappear and the screen to close. No real carrier or physical device is used.
+
 The seven original regression checks and the first call of the concurrent-call case use the emulator's `gsm call` console command with fictional test numbers. The modern console wrapper maintains a single inbound monitor socket, so the second concurrent incoming call uses a separate connection to the modern modem's HOST endpoint. API 37 stays on its normal modern modem backend; `-verbose` exposes the ephemeral HOST port in this run's emulator log. The harness accepts only one unambiguous unprivileged port and connects to literal IPv6 loopback, with literal IPv4 loopback as a connection fallback. The guest/RIL modem port is never used. [6][10][11][12]
 
 The additional session sends the host's four-byte `REM0` selector followed by the documented five-field incoming command for the exact whitelisted synthetic number. It injects only INCOMING state 4, retains the socket through diagnostic capture, and sends state 6 for explicit teardown before closing. It cannot inject ACTIVE or HELD. Modem replies are retained as diagnostics; they do not establish an application pass. [10][13]
@@ -39,6 +41,7 @@ Do not use an outbound Telecom call to a real number, call an emergency number, 
 | --- | --- |
 | Install and launch | APK is installed, the normal launcher activity opens, and no application crash blocks setup. |
 | Role and permission preconditions | The system reports S Caller Premium as the default dialer; the needed effective permissions and full-screen access are recorded. |
+| Keypad outgoing call | Physical keypad taps retain the exact synthetic number without placing a call. The green Call button creates exactly one fresh cellular Telecom call with that destination; the complete number also appears on the live call screen. End call removes that exact ID. |
 | Incoming call with screen asleep | The device is put to sleep first; a virtual incoming call causes the actual S Caller `CallActivity` to become visible without the test launching it. Answer and Decline are usable UI controls. |
 | Answer and end | Tapping the app's Answer control changes the same system call ID to ACTIVE in Telecom's current live calls; tapping End call must remove it from that collection. A screen-only label change is insufficient. |
 | Answer-transition regression | The app PID remains unchanged and NotificationManager's active notification list contains the exact user/package/UID key for ongoing call notification 1003. Save that notification record; catching a posting exception alone is insufficient. |
@@ -52,7 +55,7 @@ Do not use an outbound Telecom call to a real number, call an emergency number, 
 
 Unavailable hold/swap/merge capabilities are recorded as `not_exercised`, never passed. An enabled action that fails to produce its required actual state fails the suite. The initial second-call injection must itself reach Telecom; a console success response or connected host socket cannot satisfy that prerequisite.
 
-The harness installs and verifies a nonempty PIN during setup, then requires user 0's live TrustManager `deviceLocked=true` and window-policy `showing=true` before, during, and after each call. Android 17 omits the older window-policy `secure` dump field. After End or Decline, the harness retries fresh diagnostics for up to 20 seconds because a busy framework can briefly return an empty TrustManager dump. Missing data never satisfies the assertion, and the retry does not send any lock, unlock or screen command. PIN verification is never performed during a call. A screen-off observation by itself is insufficient proof of a secure lock. [7][8]
+After the unlocked outgoing case, the harness installs and verifies a nonempty PIN, then requires user 0's live TrustManager `deviceLocked=true` and window-policy `showing=true` before, during, and after each locked incoming/multiple-call case. Android 17 omits the older window-policy `secure` dump field. After End or Decline, the harness retries fresh diagnostics for up to 20 seconds because a busy framework can briefly return an empty TrustManager dump. Missing data never satisfies the assertion, and the retry does not send any lock, unlock or screen command. PIN verification is never performed during a call. A screen-off observation by itself is insufficient proof of a secure lock. [7][8]
 
 Record an unlocked heads-up-notification case separately if it is exercised; a posted notification alone does not prove that a banner was visually shown.
 

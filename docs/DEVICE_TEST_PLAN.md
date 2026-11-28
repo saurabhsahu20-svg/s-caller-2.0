@@ -125,6 +125,23 @@ Run I1-I6 with a saved contact and an unsaved number. Record observed time from 
 | H7 | Use Clear, backspace, long-press 0, SMS and social shortcuts on valid/invalid input. | Input and recipient validation are consistent, no unintended message is sent, and incomplete social recipients remain unavailable. |
 | H8 | Update over the chat-delivered 2.2 preview; inspect ordinary and themed launcher icons. | Package/signature allow the update; the green handset is legible under the phone's mask, and a supported themed launcher uses the monochrome shape. |
 
+## Search, direct calling and grouped history in 2.5
+
+Use willing test contacts and ordinary non-emergency numbers. Record actual outcomes; these are acceptance steps, not claimed passes.
+
+| ID | Action | Expected result |
+| --- | --- | --- |
+| D25-1 | Type a partial number until matches appear, then repeatedly tap the same digit position. Repeat with large fonts and one-handed mode. | Each tap still enters that digit. Results do not move the keypad or select a number. Call and backspace remain reachable. |
+| D25-2 | Use the green Call button, the match phone button, then a search-result phone button in separate calls. | Each calls its displayed intended number through the selected account. Tapping a keypad match's name only fills the field. |
+| D25-3 | Open Name search and progressively type a saved name; use Clear, keyboard Search and Back. | Results update immediately without dialing. Keyboard Search dismisses the keyboard; Back returns predictably. More → Edit number opens the keypad without calling. |
+| D25-4 | Paste an address with an unsupported letter, an overlength draft, and valid local-script decimal digits into Edit. | Invalid text remains visible and cannot be applied or silently shortened into another destination. Valid digits retain their intended meaning. |
+| D25-5 | Edit while a request is resolving, cancel a SIM chooser, deny Phone permission, and deliver a newer dial link. | An older request cannot resume after the replacement/cancellation. A permission result applies only to its original request. Recreating the screen preserves edited digits without placing a call. |
+| D25-6 | Tap Call twice quickly to the same willing test recipient while the network is starting the call. | One pending outgoing submission reaches the same account. A reported failure allows an explicit retry. |
+| G25-1 | Make incoming, outgoing and missed events for the same number; open Recents → All → History. | One group shows correct totals and the complete timeline. Separate numbers with the same name stay separate. Valid local/+country formats share a group only when country information supports it. |
+| G25-2 | Open one event's Delete action, cancel, then confirm a separate deletion. | Cancel changes nothing. Confirmation removes only that event; other events and the saved contact remain. |
+| G25-3 | Open group deletion, receive a new call from that same test number while confirmation is open, then confirm. | Only the previously confirmed IDs are removed; the newly arrived call remains. |
+| G25-4 | Filter Incoming and delete a group; separately use Select mode with several groups. | Filtered deletion removes only shown Incoming events. Selection counts individual records correctly and cannot place a call. |
+
 Repeat relevant compatibility cases on each target manufacturer's Android build. Android 8 and 17 emulator results alone do not establish every intervening version or every physical phone.
 
 ## Presentation, privacy, and robustness

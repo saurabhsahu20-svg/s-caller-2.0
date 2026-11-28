@@ -5,6 +5,7 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.CallLog
 import android.telecom.TelecomManager
@@ -20,7 +21,9 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -31,6 +34,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.printToString
 import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -105,7 +109,7 @@ class CallHistoryFlowTest {
                 capturePreview(compose.onRoot(), "feature-history-grouped-row.png")
 
                 requestIndividualDelete(groupKey, selectedId)
-                captureDisplayPreview("feature-history-delete-confirmation.png")
+                captureDeleteConfirmation("feature-history-delete-confirmation.png")
                 assertEquals("Opening confirmation must not write to call history", before, fixture.rows())
                 compose.onNodeWithText("Cancel").performClick()
                 waitForConfirmationToClose("Delete this call?")
@@ -125,13 +129,14 @@ class CallHistoryFlowTest {
                 val afterIndividual = before.filterKeys { it != selectedId }
                 assertEquals("Other calls for the same number must keep their original metadata",
                     afterIndividual, fixture.rows())
+                waitForDeletionFeedbackToClear(1)
 
                 showGroupAction(groupKey, "More")
                 compose.onNode(groupContent(groupKey, "2 calls · 0 incoming · 1 outgoing · 1 missed")).assertIsDisplayed()
-                compose.onNode(groupContent(groupKey, "More")).performClick()
-                compose.onNodeWithText("Delete group").performClick()
+                chooseGroupMenuAction(groupKey, "Delete group")
                 compose.onNodeWithText("Delete 2 calls?").assertIsDisplayed()
                 assertEquals("A group request must still wait for confirmation", afterIndividual, fixture.rows())
+                captureDeleteConfirmation("feature-history-group-delete-confirmation.png")
 
                 // A new same-number record arrives after the dialog freezes its
                 // two selected IDs, but before the user presses its Delete button.
@@ -144,11 +149,11 @@ class CallHistoryFlowTest {
                 waitForConfirmationToClose("Delete 2 calls?")
                 assertEquals("Frozen group deletion must preserve the newly arrived call and the other number",
                     expectedSurvivors, fixture.rows())
+                waitForDeletionFeedbackToClear(2)
 
                 showGroupAction(groupKey, "More")
                 compose.onNode(groupContent(groupKey, "1 call · 1 incoming · 0 outgoing · 0 missed")).assertIsDisplayed()
-                compose.onNode(groupContent(groupKey, "More")).performClick()
-                compose.onNodeWithText("Edit number before call").performClick()
+                chooseGroupMenuAction(groupKey, "Edit number before call")
                 compose.onNode(tabRole and hasText("Keypad")).assertIsSelected()
                 compose.onNodeWithTag("dialer-number").assertTextContains(number).assertIsDisplayed()
                 compose.waitForIdle()
@@ -211,6 +216,54 @@ class CallHistoryFlowTest {
             compose.onAllNodesWithText(title).fetchSemanticsNodes().isEmpty()
         }
         compose.waitForIdle()
+    }
+
+    private fun waitForDeletionFeedbackToClear(count: Int) {
+        val feedback = "Deleted $count call ${if (count == 1) "entry" else "entries"}."
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(feedback).fetchSemanticsNodes().size == 1
+        }
+        compose.onNodeWithText(feedback).assertIsDisplayed()
+        // Scaffold overlays this transient Snackbar on the bottom of the list.
+        // A row's More button can be in bounds while the Snackbar intercepts
+        // its physical tap, so observe the complete feedback lifecycle first.
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(feedback).fetchSemanticsNodes().isEmpty()
+        }
+        compose.waitForIdle()
+    }
+
+    private fun chooseGroupMenuAction(groupKey: String, action: String) {
+        try {
+            compose.onNode(groupContent(groupKey, "More")).performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText(action).fetchSemanticsNodes().size == 1
+            }
+            compose.onNodeWithText(action).assertIsDisplayed()
+            compose.onNodeWithText(action).performClick()
+        } catch (failure: Throwable) {
+            // Keep the original failure and the actual menu state; the runner's
+            // later launcher screenshot cannot diagnose an intercepted tap.
+            runCatching { captureDisplayPreview("feature-history-group-menu-failure.png") }
+                .exceptionOrNull()?.let(failure::addSuppressed)
+            runCatching {
+                val roots = compose.onAllNodes(isRoot(), useUnmergedTree = true).printToString(maxDepth = 12)
+                failure.addSuppressed(AssertionError("History menu '$action' semantics:\n$roots"))
+            }.exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        }
+    }
+
+    private fun captureDeleteConfirmation(filename: String) {
+        compose.waitForIdle()
+        if (Build.VERSION.SDK_INT >= 28) {
+            // Capture the asserted dialog window itself. A display screenshot
+            // can still contain the old surface during the sheet-to-alert swap.
+            capturePreview(compose.onNode(isDialog()), filename)
+        } else {
+            // Compose cannot capture a Dialog node on Android 8.
+            captureDisplayPreview(filename)
+        }
     }
 
     private data class FixtureRow(val name: String, val number: String, val date: Long, val duration: Long, val type: Int)

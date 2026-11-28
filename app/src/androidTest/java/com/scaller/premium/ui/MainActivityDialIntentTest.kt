@@ -113,7 +113,17 @@ class MainActivityDialIntentTest {
         }
         try {
             val intent = dialIntent(context, number).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            ActivityScenario.launch<MainActivity>(intent).use { scenario -> block(scenario, observedCall) }
+            ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+                try {
+                    block(scenario, observedCall)
+                } finally {
+                    // ActivityScenario 1.7 matches lifecycle callbacks against
+                    // its original launch URI. Production correctly setIntent
+                    // to the new ACTION_DIAL URI, so restore metadata only for
+                    // teardown, after all replacement/no-call assertions.
+                    scenario.onActivity { activity -> activity.intent = Intent(intent) }
+                }
+            }
         } finally {
             observerScope.cancel()
         }

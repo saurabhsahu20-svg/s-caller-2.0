@@ -26,6 +26,7 @@ PREVIEWS = (
     "feature-history-delete-confirmation.png",
     "feature-history-post-cancel.png",
     "feature-history-grouped-row.png", "feature-contact-search-live.png",
+    "feature-history-group-delete-confirmation.png", "feature-history-group-menu-failure.png",
 )
 
 
