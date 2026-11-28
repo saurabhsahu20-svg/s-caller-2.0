@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -44,17 +46,21 @@ class CallHistoryCardTest {
                 }
             }
         }
-        for (action in listOf("Call", "Message", "WhatsApp", "Telegram")) {
-            compose.onNodeWithContentDescription("$action ${call.name}").assertExists()
+        compose.onNodeWithContentDescription("Call ${call.name}").assertExists()
+        for (action in listOf("Message", "WhatsApp", "Telegram")) {
+            compose.onNodeWithContentDescription("$action ${call.name}").assertDoesNotExist()
+            compose.onNodeWithText(action).assertDoesNotExist()
         }
-        compose.onNodeWithText("Details").performTouchInput { click() }
-        compose.runOnIdle { assertEquals(listOf("details"), events); selectionMode.value = true }
+        compose.onNodeWithTag("history-row:record:${call.id}").performTouchInput { click(Offset(width * .25f, centerY)) }
+        compose.runOnIdle { assertEquals(listOf("details"), events) }
+        compose.onNodeWithContentDescription("Call ${call.name}").performTouchInput { click() }
+        compose.runOnIdle { assertEquals(listOf("details", "call"), events); selectionMode.value = true }
         compose.onNodeWithText("Details").assertDoesNotExist()
         for (action in listOf("Call", "Message", "WhatsApp", "Telegram")) {
             compose.onNodeWithContentDescription("$action ${call.name}").assertDoesNotExist()
         }
         compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
             .performTouchInput { click() }.assertIsOn()
-        compose.runOnIdle { assertEquals("Selection must not dispatch any calling or messaging action", listOf("details", "select"), events) }
+        compose.runOnIdle { assertEquals("Selection must not dispatch any calling or messaging action", listOf("details", "call", "select"), events) }
     }
 }

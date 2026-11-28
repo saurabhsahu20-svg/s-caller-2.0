@@ -23,6 +23,7 @@ import com.scaller.premium.data.AppPreferences
 import com.scaller.premium.data.AppSettings
 import com.scaller.premium.setup.AudioCapabilities
 import com.scaller.premium.setup.DeviceAccess
+import com.scaller.premium.telecom.DialerAccount
 
 @Composable
 fun SettingsScreen(
@@ -41,6 +42,10 @@ fun SettingsScreen(
     onSimNetwork: () -> Unit,
     onCallingSettings: () -> Unit,
     onHistoryChanges: () -> Unit,
+    accounts: List<DialerAccount> = emptyList(),
+    phoneStatePermission: Boolean = false,
+    onPhoneStatePermission: () -> Unit = {},
+    onChooseCallingSim: () -> Unit = {},
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
@@ -58,6 +63,9 @@ fun SettingsScreen(
                 }
             }
         }
+
+        SectionLabel("CALLING SIM")
+        CallingSimSettingsCard(settings.callingSim, accounts, phoneStatePermission, onChooseCallingSim, onPhoneStatePermission)
 
         SectionLabel("APPEARANCE")
         val appearances = listOf(

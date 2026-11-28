@@ -151,7 +151,30 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
     }
     DisposableEffect(primary?.id) { onDispose { primary?.id?.let(CallController::stopDtmf) } }
 
-    Scaffold(containerColor = colors.background, snackbarHost = { SnackbarHost(snackbar) }) { insets ->
+    Scaffold(
+        containerColor = colors.background,
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            if (primary != null && primary.state == CallStatus.RINGING) {
+                // Incoming decisions stay reachable while long caller names,
+                // large fonts and other-call information scroll independently.
+                Surface(color = colors.background) {
+                    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        val current = state.calls.firstOrNull { it.id != primary.id && it.state == CallStatus.ACTIVE }
+                        IncomingCallActions(primary, state.operationInProgress, current != null,
+                            onAnswer = { preferredId = primary.id; CallController.answer(primary.id) },
+                            onDecline = { CallController.reject(primary.id) }, showExplanation = false)
+                        if (current != null && !primary.canAnswer) {
+                            TextButton(onClick = { endCurrentId = current.id }, modifier = Modifier.padding(top = 4.dp)) {
+                                Text("End current call", color = colors.error)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    ) { insets ->
         if (primary == null) {
             Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator(); Spacer(Modifier.height(18.dp)); Text(if (hadCall) "Call ended" else "Opening call controls…", color = colors.onSurfaceVariant) }
@@ -185,6 +208,12 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(callDescription(primary), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                if (primary.state == CallStatus.RINGING && (primary.answerRequiresHold || !primary.canAnswer)) {
+                    Text(if (primary.canAnswer) "Your current call will stay on hold."
+                        else primary.answerUnavailableReason ?: "Answer is temporarily unavailable. Check your other call.",
+                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                        textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp))
+                }
                 if (primary.isConference && primary.participants.isNotEmpty()) {
                     Text("${primary.participants.size} participants", style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
@@ -196,17 +225,7 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
                     }
                 }
                 Spacer(Modifier.height(32.dp))
-                if (primary.state == CallStatus.RINGING) {
-                    val current = state.calls.firstOrNull { it.id != primary.id && it.state == CallStatus.ACTIVE }
-                    IncomingCallActions(primary, state.operationInProgress, current != null,
-                        onAnswer = { preferredId = primary.id; CallController.answer(primary.id) },
-                        onDecline = { CallController.reject(primary.id) })
-                    if (current != null && !primary.canAnswer) {
-                        TextButton(onClick = { endCurrentId = current.id }, modifier = Modifier.padding(top = 12.dp)) {
-                            Text("End current call", color = colors.error)
-                        }
-                    }
-                } else {
+                if (primary.state != CallStatus.RINGING) {
                     val controlsEnabled = primary.state !in setOf(CallStatus.DISCONNECTED, CallStatus.DISCONNECTING)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         ToggleControl("Mute", Symbol.MIC, state.muted, controlsEnabled) { CallController.setMuted(!state.muted) }

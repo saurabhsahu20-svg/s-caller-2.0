@@ -12,8 +12,6 @@ import android.telecom.PhoneAccountHandle
 import android.telecom.PhoneAccountSuggestion
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
-import android.telephony.PhoneNumberUtils
-import android.telephony.TelephonyManager
 import com.scaller.premium.data.CallerIdentity
 import com.scaller.premium.data.ContactStore
 import java.util.UUID
@@ -495,7 +493,7 @@ object CallController {
         val placement = Placement(context.applicationContext, number, accountHandle, onResult)
         val facts = callFacts()
         val hasOngoingCalls = facts.any { it.state != CallStatus.DISCONNECTED && it.state != CallStatus.DISCONNECTING }
-        if (MultiCallPolicy.useNativePlacement(platformEmergencyNumber(context, number), hasOngoingCalls)) {
+        if (MultiCallPolicy.useNativePlacement(DialerActions.platformEmergencyNumber(context, number), hasOngoingCalls)) {
             // The platform owns emergency classification/routing. Cancel a pending
             // ordinary call so its late Hold callback cannot dial a second number.
             cancelOperation("A new call replaced the pending call action.", showMessage = false)
@@ -521,17 +519,6 @@ object CallController {
                 operationAction { active.call.hold() }
             }
         }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun platformEmergencyNumber(context: Context, number: String): Boolean? = try {
-        val dialString = PhoneNumberUtils.extractNetworkPortion(PhoneNumberUtils.stripSeparators(number.trim()))
-        if (Build.VERSION.SDK_INT >= 29) context.getSystemService(TelephonyManager::class.java)?.isEmergencyNumber(dialString)
-        else PhoneNumberUtils.isLocalEmergencyNumber(context, dialString)
-    } catch (_: RuntimeException) {
-        // Public API documents unavailable telephony / unsupported-device errors.
-        // A local hold guard must never decide that an unknown number is non-emergency.
-        null
     }
 
     private fun placeAdditionalNow(placement: Placement) {

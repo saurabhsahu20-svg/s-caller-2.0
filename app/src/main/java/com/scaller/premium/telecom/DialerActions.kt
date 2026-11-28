@@ -9,14 +9,38 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
+import android.os.UserManager
 import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
+import android.telephony.PhoneNumberUtils
 import androidx.core.content.ContextCompat
+import com.scaller.premium.data.callingAccountKey
 
-data class DialerAccount(val handle: PhoneAccountHandle, val label: String)
+data class DialerAccount(
+    val handle: PhoneAccountHandle,
+    val label: String,
+    /** Empty only when Android did not expose a stable user identity; do not persist it. */
+    val key: String = "",
+    val detail: String = "",
+)
 
 object DialerActions {
+    /** Android owns emergency classification. Unavailable classification stays unknown. */
+    @Suppress("DEPRECATION")
+    fun platformEmergencyNumber(context: Context, number: String): Boolean? = try {
+        val dialString = PhoneNumberUtils.extractNetworkPortion(PhoneNumberUtils.stripSeparators(number.trim()))
+        if (Build.VERSION.SDK_INT >= 29) context.getSystemService(TelephonyManager::class.java)?.isEmergencyNumber(dialString)
+        else PhoneNumberUtils.isLocalEmergencyNumber(context, dialString)
+    } catch (_: RuntimeException) {
+        // Public API documents unavailable telephony / unsupported-device errors.
+        // A local hold guard must never decide that an unknown number is non-emergency.
+        null
+    }
+
     /** Opens a composer for one recipient. Sending remains an action in the SMS app. */
     fun composeMessage(context: Context, number: String): Result<Unit> {
         val intent = try {
@@ -64,10 +88,36 @@ object DialerActions {
         return try {
             val telecom = context.getSystemService(TelecomManager::class.java) ?: return emptyList()
             telecom.callCapablePhoneAccounts.mapNotNull { handle ->
-                telecom.getPhoneAccount(handle)?.let { DialerAccount(handle, it.label?.toString().orEmpty().ifBlank { "SIM" }) }
+                val account = telecom.getPhoneAccount(handle) ?: return@mapNotNull null
+                if (!account.isEnabled || !account.supportsUriScheme(PhoneAccount.SCHEME_TEL) ||
+                    !account.hasCapabilities(PhoneAccount.CAPABILITY_SIM_SUBSCRIPTION)) return@mapNotNull null
+                val label = account.label?.toString().orEmpty().ifBlank { "Calling SIM" }
+                val userSerial = runCatching {
+                    context.getSystemService(UserManager::class.java)?.getSerialNumberForUser(handle.userHandle)
+                }.getOrNull()?.takeIf { it >= 0 }
+                val key = userSerial?.let { callingAccountKey(handle.componentName.flattenToString(), handle.id, it) }.orEmpty()
+                val reportedDetail = account.shortDescription?.toString().orEmpty().takeUnless { it == label }.orEmpty()
+                val slot = reportedSimSlot(context, handle)
+                val detail = listOfNotNull(slot?.let { "SIM ${it + 1}" }, reportedDetail.takeIf(String::isNotBlank)).distinct().joinToString(" · ")
+                DialerAccount(handle, label, key, detail)
             }
         } catch (_: SecurityException) {
             emptyList()
+        } catch (_: RuntimeException) {
+            emptyList()
         }
+    }
+
+    /** Show a slot only when the platform maps this exact account to an active subscription. */
+    @SuppressLint("MissingPermission")
+    private fun reportedSimSlot(context: Context, handle: PhoneAccountHandle): Int? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        return runCatching {
+            val telephony = context.getSystemService(TelephonyManager::class.java) ?: return@runCatching null
+            val subscriptions = context.getSystemService(SubscriptionManager::class.java) ?: return@runCatching null
+            val subscriptionId = telephony.getSubscriptionId(handle)
+            if (subscriptionId == SubscriptionManager.INVALID_SUBSCRIPTION_ID) null
+            else subscriptions.getActiveSubscriptionInfo(subscriptionId)?.simSlotIndex?.takeIf { it >= 0 }
+        }.getOrNull()
     }
 }

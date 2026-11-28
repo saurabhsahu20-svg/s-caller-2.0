@@ -1,10 +1,14 @@
 package com.scaller.premium.ui
 
 import android.provider.CallLog
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -14,6 +18,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -21,23 +28,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.scaller.premium.data.*
 import java.time.Instant
+import java.time.LocalDate
+import java.time.format.FormatStyle
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable
 fun CallHistoryFilters(counts: CallHistoryCounts, selected: CallHistoryFilter, onSelect: (CallHistoryFilter) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        CallHistoryFilter.entries.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEach { filter ->
-                    FilterChip(selected = selected == filter, onClick = { onSelect(filter) },
-                        label = { Text("${filter.title} (${counts.forFilter(filter)})") },
-                        modifier = Modifier.weight(1f).heightIn(min = 44.dp))
-                }
-            }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        CallHistoryFilter.entries.forEach { filter ->
+            FilterChip(
+                selected = selected == filter,
+                onClick = { onSelect(filter) },
+                label = { Text("${filter.title} (${counts.forFilter(filter)})") },
+                modifier = Modifier.heightIn(min = 48.dp),
+                shape = RoundedCornerShape(14.dp),
+            )
         }
-        if (counts.other > 0) Text("${counts.other} declined, blocked or other calls are included in All.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -139,36 +147,62 @@ private fun CallHistoryRow(
     onDelete: (() -> Unit)?,
 ) {
     var menuExpanded by remember(rowKey, call.id, selectionMode) { mutableStateOf(false) }
+    val hasNumber = call.visibleNumberKey() != null
+    val title = call.name.ifBlank { if (hasNumber) call.number else "Private caller" }
+    val count = groupCounts?.total
+    val typeColor = historyTypeColor(call.type)
     Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
         if (selectionMode) {
-            Row(Modifier.fillMaxWidth().toggleable(selected, role = Role.Checkbox, onValueChange = { onSelect() }).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().toggleable(selected, role = Role.Checkbox, onValueChange = { onSelect() }).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = selected, onCheckedChange = null)
-                Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(call.name.ifBlank { call.number.ifBlank { "Private caller" } }, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (call.number.isNotBlank()) Text(call.number, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${callTypeLabel(call.type)} · ${recordedStartLabel(call.timestamp)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (groupCounts != null) Text(groupCountLabel(groupCounts), style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.weight(1f).padding(start = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (hasNumber && call.number != title) Text(call.number, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (count == null) callTypeLabel(call.type) else shortCallCount(count),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         } else {
-            Column {
-                RecentCard(call, swipeEnabled, onCall, onMessage, onWhatsApp, onTelegram)
-                HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                if (groupCounts != null) Text(groupCountLabel(groupCounts),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp))
-                Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text((if (groupCounts == null) "" else "Latest · ") + formatRecordedDuration(call.durationSeconds),
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onDetails) { SIcon(Symbol.INFO, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(detailsLabel) }
+            SwipeActionRow(
+                label = title, onCall = onCall, onMessage = onMessage,
+                enabled = hasNumber, swipeEnabled = swipeEnabled,
+                onTap = onDetails, onTapLabel = "View call history for $title",
+                modifier = Modifier.testTag("history-row:$rowKey"),
+            ) {
+                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start = 12.dp, end = 2.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ContactAvatar(title, size = 44.dp)
+                    Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(title, style = MaterialTheme.typography.titleMedium,
+                            color = if (call.type == CallLog.Calls.MISSED_TYPE) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (hasNumber && call.number != title) Text(call.number, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            SIcon(historyTypeSymbol(call.type), Modifier.size(13.dp), typeColor, description = "${callTypeLabel(call.type)} call")
+                            Text(compactStartLabel(call.timestamp), modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (count != null) Text(shortCallCount(count), style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
+                    }
+                    IconButton(onClick = onCall, enabled = hasNumber, modifier = Modifier.size(48.dp)) {
+                        SIcon(Symbol.PHONE, Modifier.size(21.dp),
+                            color = if (hasNumber) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .38f),
+                            description = "Call $title")
+                    }
                     if (onEditNumber != null || onDelete != null) {
                         Box {
-                            TextButton(onClick = { menuExpanded = true }) { Text("More") }
+                            IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(48.dp).testTag("history-more:$rowKey")) {
+                                SIcon(Symbol.MORE, Modifier.size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant, description = "More for $title")
+                            }
                             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                DropdownMenuItem(text = { Text(detailsLabel) }, onClick = { menuExpanded = false; onDetails() })
+                                DropdownMenuItem(text = { Text("Message") }, enabled = hasNumber, onClick = { menuExpanded = false; onMessage() })
+                                DropdownMenuItem(text = { Text("WhatsApp") }, enabled = hasNumber, onClick = { menuExpanded = false; onWhatsApp() })
+                                DropdownMenuItem(text = { Text("Telegram") }, enabled = hasNumber, onClick = { menuExpanded = false; onTelegram() })
                                 if (onEditNumber != null) DropdownMenuItem(
-                                    text = { Text("Edit number before call") },
-                                    enabled = call.visibleNumberKey() != null,
+                                    text = { Text("Edit number before call") }, enabled = hasNumber,
                                     onClick = { menuExpanded = false; onEditNumber() },
                                 )
                                 if (onDelete != null) DropdownMenuItem(
@@ -198,80 +232,136 @@ fun CallHistoryDetailsSheet(
     onEditContact: (() -> Unit)? = null,
     onDeleteRecord: ((RecentCall) -> Unit)? = null,
     onDeleteGroup: (() -> Unit)? = null,
+    onWhatsApp: (() -> Unit)? = null,
+    onTelegram: (() -> Unit)? = null,
 ) {
     val counts = callHistoryCounts(history)
+    val orderedHistory = remember(history) { history.sortedWith(compareByDescending<RecentCall> { it.timestamp }.thenByDescending { it.id }) }
     val hasNumber = call.visibleNumberKey() != null
-    val title = contact?.name ?: call.name.ifBlank { call.number.ifBlank { "Private caller" } }
-    val maximumHeight = (LocalConfiguration.current.screenHeightDp * .76f).dp
+    val title = contact?.name ?: call.name.ifBlank { if (hasNumber) call.number else "Private caller" }
+    var menuExpanded by remember(call.id) { mutableStateOf(false) }
+    var showRecordedDetails by remember(call.id) { mutableStateOf(false) }
+    val maximumHeight = (LocalConfiguration.current.screenHeightDp * .84f).dp
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = maximumHeight).testTag("history-details-list"), contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = maximumHeight).testTag("history-details-list"),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item(key = "detail-heading") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ContactAvatar(title, contact?.photoUri, 52.dp, revision = contact?.lastUpdatedTimestamp ?: 0)
+                    ContactAvatar(title, contact?.photoUri, 48.dp, revision = contact?.lastUpdatedTimestamp ?: 0)
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text("Call details", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text("Call history", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         Text(title, style = MaterialTheme.typography.titleLarge)
-                        if (call.number.isNotBlank()) Text(call.number, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (hasNumber) Text(call.number, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Box {
+                        IconButton(onClick = { menuExpanded = true }, modifier = Modifier.testTag("history-details-more")) {
+                            SIcon(Symbol.MORE, description = "More call history actions")
+                        }
+                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                            DropdownMenuItem(text = { Text("Selected call details") }, onClick = { menuExpanded = false; showRecordedDetails = !showRecordedDetails })
+                            if (onEditNumber != null) DropdownMenuItem(text = { Text("Edit number before call") }, enabled = hasNumber,
+                                onClick = { menuExpanded = false; onEditNumber() })
+                            if (onEditContact != null) DropdownMenuItem(text = { Text("Edit saved contact") },
+                                onClick = { menuExpanded = false; onEditContact() })
+                            if (onDelete != null) DropdownMenuItem(text = { Text("Delete this call", color = MaterialTheme.colorScheme.error) },
+                                onClick = { menuExpanded = false; onDelete() })
+                            if (onDeleteGroup != null) DropdownMenuItem(
+                                text = { Text("Delete group (${shortCallCount(history.size)})", color = MaterialTheme.colorScheme.error) },
+                                modifier = Modifier.testTag("history-group-delete"),
+                                onClick = { menuExpanded = false; onDeleteGroup() },
+                            )
+                        }
                     }
                     IconButton(onClick = onDismiss) { SIcon(Symbol.CLOSE, description = "Close call details") }
                 }
             }
             item(key = "detail-actions") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = onCall, enabled = hasNumber, modifier = Modifier.weight(1f)) { SIcon(Symbol.PHONE, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Call") }
-                    FilledTonalButton(onClick = onMessage, enabled = hasNumber, modifier = Modifier.weight(1f)) { SIcon(Symbol.MESSAGE, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Message") }
+                    Button(onClick = onCall, enabled = hasNumber, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
+                        SIcon(Symbol.PHONE, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Call")
+                    }
+                    FilledTonalButton(onClick = onMessage, enabled = hasNumber, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
+                        SIcon(Symbol.MESSAGE, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Message")
+                    }
                 }
-            }
-            if (onEditNumber != null || onEditContact != null || onDelete != null || onDeleteGroup != null) {
-                item(key = "detail-manage-actions") {
-                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (onEditNumber != null) TextButton(onClick = onEditNumber, enabled = hasNumber,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Edit number before call") }
-                        if (onEditContact != null) TextButton(onClick = onEditContact,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Edit saved contact") }
-                        if (onDelete != null) OutlinedButton(onClick = onDelete,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Delete this call") }
-                        if (onDeleteGroup != null) OutlinedButton(onClick = onDeleteGroup,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("history-group-delete")) {
-                            Text("Delete group (${history.size} ${if (history.size == 1) "call" else "calls"})")
-                        }
+                if (onWhatsApp != null || onTelegram != null) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (onWhatsApp != null) OutlinedButton(onClick = onWhatsApp, enabled = hasNumber,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
+                        SIcon(Symbol.WHATSAPP, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("WhatsApp")
+                    }
+                    if (onTelegram != null) OutlinedButton(onClick = onTelegram, enabled = hasNumber,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
+                        SIcon(Symbol.TELEGRAM, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Telegram")
                     }
                 }
             }
-            item(key = "recorded-times") {
+            if (showRecordedDetails) item(key = "recorded-times") {
                 Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         DetailValue("Type", callTypeLabel(call.type))
                         DetailValue("Recorded start", recordedStartLabel(call.timestamp))
                         DetailValue("Recorded duration", formatRecordedDuration(call.durationSeconds))
                         DetailValue("Approximate end", approximateCallEnd(call)?.let(::recordedStartLabel) ?: "Unavailable from this record")
-                        Text("Android's call log does not provide an exact end time. This estimate adds recorded duration to recorded start; ringing or waiting time may make it differ.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("End time is estimated from Android's recorded start and duration; ringing or waiting can make it differ.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
             item(key = "history-counts") {
-                Text(if (hasNumber) "Available history for this number" else "This entry only", style = MaterialTheme.typography.titleMedium)
-                Text("${counts.total} total · ${counts.incoming} incoming · ${counts.outgoing} outgoing · ${counts.missed} missed", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(if (hasNumber) "All matching records currently available from Android, including recognized country-code formats." else "The caller number is unavailable. Other private calls are not grouped with this one.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                Text(if (hasNumber) "All calls · ${counts.total}" else "This call", style = MaterialTheme.typography.titleMedium)
+                Text(groupCountLabel(counts), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp))
             }
-            items(history, key = { "detail:${it.id}" }) { record ->
-                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(callTypeLabel(record.type), style = MaterialTheme.typography.labelLarge, color = if (record.type == CallLog.Calls.MISSED_TYPE) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                        Text(recordedStartLabel(record.timestamp), style = MaterialTheme.typography.bodyMedium)
-                        Text(formatRecordedDuration(record.durationSeconds), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (onDeleteRecord != null) TextButton(onClick = { onDeleteRecord(record) },
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp).testTag("history-record-delete:${record.id}")) {
-                            Text("Delete this call")
+            items(orderedHistory, key = { "detail:${it.id}" }) { record ->
+                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f)) {
+                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val typeColor = historyTypeColor(record.type)
+                        Box(Modifier.size(38.dp).clip(CircleShape).background(typeColor.copy(alpha = .12f)), contentAlignment = Alignment.Center) {
+                            SIcon(historyTypeSymbol(record.type), Modifier.size(19.dp), typeColor)
+                        }
+                        Column(Modifier.weight(1f).padding(start = 12.dp, end = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(callTypeLabel(record.type), style = MaterialTheme.typography.titleSmall, color = typeColor)
+                            Text(recordedStartLabel(record.timestamp), style = MaterialTheme.typography.bodySmall)
+                            Text(formatRecordedDuration(record.durationSeconds), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (onDeleteRecord != null) IconButton(onClick = { onDeleteRecord(record) },
+                            modifier = Modifier.size(48.dp).testTag("history-record-delete:${record.id}")) {
+                            SIcon(Symbol.DELETE, Modifier.size(18.dp), MaterialTheme.colorScheme.error,
+                                description = "Delete this ${callTypeLabel(record.type).lowercase()} call from ${recordedStartLabel(record.timestamp)}")
                         }
                     }
                 }
             }
         }
     }
+}
+
+private fun shortCallCount(count: Int): String = "$count ${if (count == 1) "call" else "calls"}"
+
+private fun compactStartLabel(timestamp: Long): String {
+    if (timestamp <= 0) return "No date"
+    val zone = ZoneId.systemDefault()
+    val instant = Instant.ofEpochMilli(timestamp)
+    val date = instant.atZone(zone).toLocalDate()
+    val today = LocalDate.now(zone)
+    if (date == today.minusDays(1)) return "Yesterday"
+    val formatter = if (date == today) DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(Locale.getDefault())
+        else DateTimeFormatter.ofPattern(if (date.year == today.year) "d MMM" else "d MMM yyyy", Locale.getDefault())
+    return formatter.withZone(zone).format(instant)
+}
+
+private fun historyTypeSymbol(type: Int): Symbol = when (type) {
+    CallLog.Calls.OUTGOING_TYPE -> Symbol.OUTGOING
+    CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE, CallLog.Calls.BLOCKED_TYPE -> Symbol.MISSED
+    else -> Symbol.INCOMING
+}
+
+@Composable
+private fun historyTypeColor(type: Int): Color = when (type) {
+    CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE, CallLog.Calls.BLOCKED_TYPE -> MaterialTheme.colorScheme.error
+    CallLog.Calls.OUTGOING_TYPE -> if (MaterialTheme.colorScheme.surface.luminance() > .5f) Color(0xFF2463B1) else Color(0xFF91BAFA)
+    else -> MaterialTheme.colorScheme.primary
 }
 
 private fun groupCountLabel(counts: CallHistoryCounts): String =
@@ -287,7 +377,7 @@ private fun DetailValue(label: String, value: String) {
 }
 
 private fun recordedStartLabel(timestamp: Long): String = if (timestamp <= 0) "Not recorded" else
-    DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm:ss.SSS z", Locale.getDefault())
+    DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM).withLocale(Locale.getDefault())
         .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(timestamp))
 
 private fun callTypeLabel(type: Int): String = when (type) {

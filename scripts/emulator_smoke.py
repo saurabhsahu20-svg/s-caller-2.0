@@ -287,6 +287,29 @@ def bounds(node: ET.Element) -> tuple[int, int, int, int] | None:
     return rect if rect[2] > rect[0] and rect[3] > rect[1] else None
 
 
+SLIDER_ACTIONS = {
+    "Answer": "Slide right to answer",
+    "Hold & answer": "Slide right to hold and answer",
+    "Decline": "Slide left to decline",
+}
+
+
+def incoming_slider(tree: ET.Element, action: str) -> ET.Element | None:
+    """A visible, enabled physical slider and its matching available direction.
+
+    The track deliberately has no tap action. Requiring the direction's own
+    availability avoids treating a disabled waiting-answer hint as an action.
+    """
+    description = SLIDER_ACTIONS.get(action)
+    if description is None:
+        return None
+    nodes = [node for node in tree.iter("node") if node.get("package") == PACKAGE
+             and node.get("enabled") == "true" and bounds(node)]
+    tracks = [node for node in nodes if node.get("content-desc") == "Incoming call slider"]
+    directions = [node for node in nodes if node.get("content-desc") == description]
+    return tracks[0] if len(tracks) == 1 and len(directions) == 1 else None
+
+
 def control(tree: ET.Element, label: str) -> ET.Element | None:
     """Find the real clickable parent; the visible label may sit below its button."""
     parents = {child: parent for parent in tree.iter() for child in parent}
@@ -611,8 +634,25 @@ class Harness:
             if not self.is_resumed(CALL):
                 return None
             tree, xml = self.dump_ui()
-            return (tree, xml) if all(control(tree, label) is not None for label in labels) else None
+            return (tree, xml) if all(
+                (incoming_slider(tree, label) if label in SLIDER_ACTIONS else control(tree, label)) is not None
+                for label in labels) else None
         return self.expect(f"visible, enabled app controls {labels}", probe, timeout=timeout)
+
+    def slide_incoming(self, action: str, timeout=45):
+        if action not in SLIDER_ACTIONS:
+            raise CheckFailure("Unrecognized incoming slider action", "automation")
+        tree, xml = self.wait_controls(action, timeout=timeout)
+        target = incoming_slider(tree, action)
+        rect = bounds(target)
+        left, top, right, bottom = rect
+        x = (left + right) // 2
+        y = (top + bottom) // 2
+        end_x = left + (right-left) * (5 if action == "Decline" else 95) // 100
+        self.output.joinpath(f"{self.stage}-before-slide-{action.lower().replace(' ', '-')}.xml").write_text(xml)
+        self.observe(f"{self.stage}_incoming_slide_{action.lower().replace(' ', '-')}", {"action": action, "bounds": list(rect),
+                     "start": [x, y], "end": [end_x, y], "duration_ms": 500})
+        self.shell("input", "swipe", str(x), str(y), str(end_x), str(y), "500")
 
     def tap(self, label: str, timeout=45):
         # Scroll only within a fresh, observed app scroll container. Never click an
@@ -881,7 +921,7 @@ class Harness:
         self.incoming(NUMBERS[0], "03-locked-incoming")
         self.passed("locked_incoming_wakes_screen_and_shows_correct_controls")
         answer_pid = self.shell("pidof", PACKAGE, check=False).strip()
-        self.tap("Answer")
+        self.slide_incoming("Answer")
         self.expect("Answer making the same Telecom call ACTIVE", lambda: self.call_state(NUMBERS[0]) == "ACTIVE")
         self.assert_ongoing_notification(answer_pid)
         self.checkpoint("04-answered-call")
@@ -908,7 +948,7 @@ class Harness:
             raise CheckFailure("No app process exists after cold-start call presentation")
         self.observe("cold_process_pid_after_incoming", pid)
         self.passed("cold_background_incoming_restarts_app_and_shows_controls")
-        self.tap("Decline")
+        self.slide_incoming("Decline")
         self.expect("Decline removing the same Telecom incoming call", lambda: self.call_state(NUMBERS[1]) == "REMOVED")
         self.expect("call screen closing after rejection", lambda: not self.is_resumed(CALL))
         self.wait_secure_locked("after_decline_keyguard")
@@ -925,7 +965,7 @@ class Harness:
         first, second = NUMBERS[2:]
         self.sleep_locked("09-before-multi-call")
         self.incoming(first, "10-multi-first-incoming")
-        self.tap("Answer")
+        self.slide_incoming("Answer")
         self.expect("first multi-call session ACTIVE", lambda: self.call_state(first) == "ACTIVE")
         self.checkpoint("11-multi-first-active")
         self.incoming_second_remote(second)
@@ -963,19 +1003,19 @@ class Harness:
         # demand the same independent Telecom ON_HOLD/ACTIVE proof below.
         action_tree, action_xml = self.wait_controls("Decline")
         self.output.joinpath("12-waiting-actions.xml").write_text(action_xml)
-        if control(action_tree, "Hold & answer") is None:
+        if incoming_slider(action_tree, "Hold & answer") is None:
             if "hld" in pair[self.call_ids[first]]["capabilities"].split():
                 raise CheckFailure("Current call advertised HOLD but the app exposed no enabled Hold & answer control")
             reason = "No enabled Hold & answer control was exposed, and the active call did not advertise current HOLD; no unsafe answer was attempted."
             self.not_exercised("answer_waiting_preserves_first_call", reason, pair)
             self.not_exercised("swap_two_live_calls", "Hold-and-answer prerequisite was unavailable.", pair)
             self.not_exercised("merge_two_calls_into_conference", "Hold-and-answer prerequisite was unavailable.", pair)
-            self.tap("Decline")
+            self.slide_incoming("Decline")
             self.expect_pair(first, second, "ACTIVE", "REMOVED")
             self.tap("End call")
             self.expect("original call removed after unsupported waiting cleanup", lambda: self.call_state(first) == "REMOVED")
         else:
-            self.tap("Hold & answer")
+            self.slide_incoming("Hold & answer")
             pair = self.expect_pair(first, second, "ON_HOLD", "ACTIVE")
             self.checkpoint("13-multi-answered")
             self.passed("answer_waiting_preserves_first_call")

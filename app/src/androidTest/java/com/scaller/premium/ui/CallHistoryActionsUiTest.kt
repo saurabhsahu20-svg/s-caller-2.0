@@ -7,10 +7,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -42,13 +45,13 @@ class CallHistoryActionsUiTest {
                 }
             }
         }
-        compose.onNodeWithText("More").performTouchInput { click() }
+        compose.onNodeWithTag("history-more:record:${syntheticCall.id}").performTouchInput { click() }
         compose.onNodeWithText("Edit number before call").performTouchInput { click() }
         compose.runOnIdle { assertEquals(listOf("edit"), events) }
-        compose.onNodeWithText("More").performTouchInput { click() }
+        compose.onNodeWithTag("history-more:record:${syntheticCall.id}").performTouchInput { click() }
         compose.onNodeWithText("Delete this call").performTouchInput { click() }
         compose.runOnIdle { assertEquals(listOf("edit", "delete"), events); selecting.value = true }
-        compose.onNodeWithText("More").assertDoesNotExist()
+        compose.onNodeWithTag("history-more:record:${syntheticCall.id}").assertDoesNotExist()
         compose.onNodeWithText("Edit number before call").assertDoesNotExist()
         compose.onNodeWithText("Delete this call").assertDoesNotExist()
     }
@@ -60,15 +63,17 @@ class CallHistoryActionsUiTest {
             MaterialTheme {
                 Box(Modifier.width(360.dp)) {
                     CallHistoryCard(hidden, swipeEnabled = true, selectionMode = false, selected = false,
-                        onSelect = {}, onDetails = {}, onCall = { events += "call" }, onMessage = { events += "message" },
+                        onSelect = {}, onDetails = { events += "details" }, onCall = { events += "call" }, onMessage = { events += "message" },
                         onWhatsApp = {}, onTelegram = {}, onEditNumber = { events += "edit" }, onDelete = { events += "delete" })
                 }
             }
         }
-        compose.onNodeWithText("More").performTouchInput { click() }
+        compose.onNodeWithContentDescription("Call Private caller").assertIsNotEnabled()
+        compose.onNodeWithTag("history-row:record:${hidden.id}").performTouchInput { click(Offset(width * .25f, centerY)) }
+        compose.onNodeWithTag("history-more:record:${syntheticCall.id}").performTouchInput { click() }
         compose.onNodeWithText("Edit number before call").assertIsNotEnabled()
         compose.onNodeWithText("Delete this call").assertIsEnabled().performTouchInput { click() }
-        compose.runOnIdle { assertEquals(listOf("delete"), events) }
+        compose.runOnIdle { assertEquals(listOf("details", "delete"), events) }
     }
 
     @Test fun selectionDeletionDoesNotRequireAVisibleNumber_andEmptySelectionCannotDelete() {

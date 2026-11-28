@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -17,6 +18,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.scaller.premium.MainActivity
 import com.scaller.premium.data.AppPreferences
+import com.scaller.premium.data.CallingSimMode
+import com.scaller.premium.data.CallingSimPreference
 import com.scaller.premium.testutil.PreferenceSnapshot
 import com.scaller.premium.testutil.capturePreview
 import org.junit.After
@@ -38,6 +41,7 @@ class MainNavigationPreferencesTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         original = PreferenceSnapshot(context)
         AppPreferences(context).keypadHand = "off"
+        AppPreferences(context).callingSim = CallingSimPreference()
         compose.activityRule.scenario.recreate()
     }
 
@@ -47,6 +51,26 @@ class MainNavigationPreferencesTest {
     }
 
     private fun tab(label: String) = compose.onNode(tabRole and hasText(label))
+
+    @Test
+    fun callingSimChoiceFromSettings_persistsAndUpdatesActualKeypad() {
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithTag("calling-sim-settings").performScrollTo().performClick()
+        compose.onNodeWithTag("sim-choice-ask").performClick()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        compose.runOnIdle { assertEquals(CallingSimMode.ASK, AppPreferences(context).callingSim.mode) }
+        compose.onNodeWithContentDescription("Back to calls").performClick()
+        tab("Keypad").performClick()
+        compose.onNodeWithText("Ask every time").assertIsDisplayed()
+
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithText("Ask every time").assertIsDisplayed()
+        compose.onNodeWithText("Ask every time").performClick()
+        compose.onNodeWithTag("sim-choice-ask").assertIsSelected()
+        compose.onNodeWithTag("sim-choice-system").performClick()
+        compose.onNodeWithText("System default SIM").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(CallingSimMode.SYSTEM, AppPreferences(context).callingSim.mode) }
+    }
 
     @Test
     fun favoritesAndSettingsNavigation_work_andOneHandChoicePersistsAcrossRecreation() {

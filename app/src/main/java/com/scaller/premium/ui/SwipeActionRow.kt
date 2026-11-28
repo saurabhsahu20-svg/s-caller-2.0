@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.dp
  * The row stays in its list. A gesture must end beyond 32% of its width (96–144 dp,
  * capped at 60% for narrow rows); crossing the threshold alone never triggers an action.
  * Horizontal touch-slop arbitration leaves taps and a parent's vertical scroll intact.
+ * An optional tap action lets history rows open details while retaining the same
+ * explicit call/message gestures. An unavailable number can still open its details.
  */
 @Composable
 fun SwipeActionRow(
@@ -56,10 +58,13 @@ fun SwipeActionRow(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     swipeEnabled: Boolean = true,
+    onTap: (() -> Unit)? = null,
+    onTapLabel: String? = null,
     content: @Composable () -> Unit,
 ) {
     val currentOnCall by rememberUpdatedState(onCall)
     val currentOnMessage by rememberUpdatedState(onMessage)
+    val currentOnTap by rememberUpdatedState(onTap)
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val minimumThreshold = with(density) { 96.dp.toPx() }
@@ -143,7 +148,9 @@ fun SwipeActionRow(
                     CustomAccessibilityAction("Message $label") { currentOnMessage(); true },
                 )
             }
-            .clickable(enabled = enabled, onClickLabel = "Call $label") { currentOnCall() },
+            .clickable(enabled = enabled || onTap != null, onClickLabel = onTapLabel ?: "Call $label") {
+                currentOnTap?.invoke() ?: currentOnCall()
+            },
     ) {
         if (offset != 0f) {
             val callDirection = offset > 0f

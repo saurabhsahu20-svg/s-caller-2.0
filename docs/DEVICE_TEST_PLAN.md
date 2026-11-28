@@ -4,6 +4,16 @@
 
 Primary device requested: Motorola Edge 60 Pro, user-reported Android 17. Use a second ordinary phone and agreed test contacts. Do not place real emergency calls to test this application.
 
+## 2.6 compact interface, incoming slide and calling SIM
+
+- Open Recents with repeated incoming/outgoing/missed calls. Check one compact row per number, then tap its body for the complete timeline. The separate phone button calls; More and per-event trash open the appropriate edit/delete confirmation. Cancel and verify that nothing is deleted.
+- On a small display and the phone's largest practical font setting, check names, phone targets, filter scrolling and history-sheet scrolling. Full timestamps remain readable inside history.
+- Receive a call with the screen locked. Drag the central phone icon right and release to answer; on a separate call slide left to decline. A short swipe or vertical scroll must not act. Caller details must not push the pinned slider below the visible area. Repeat with a waiting caller: right should Hold & answer when supported; left should only decline that waiting caller.
+- In Settings → Calling SIM, select each available SIM, restart the app and verify the saved label on Keypad. Place ordinary test calls and check the carrier/device's actual selected SIM. Test two SIMs with the same carrier name.
+- Switch to Ask every time and verify an explicit choice on every ordinary call. Switch to System default and verify the phone's configured default. Disable/remove a saved SIM: the app must request another choice instead of silently using a different SIM.
+- Deny/revoke SIM access and verify the separate permission explanation, then grant access and return. No permission response should place a call without the current intended request. Do not call emergency services as a test.
+
+
 ## Record the exact test environment
 
 | Field | Value to record |

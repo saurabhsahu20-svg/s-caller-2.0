@@ -10,6 +10,7 @@ data class AppSettings(
     val announceSavedName: Boolean,
     val keypadHand: String,
     val favoriteContactIds: Set<Long>,
+    val callingSim: CallingSimPreference = CallingSimPreference(),
 )
 
 /** Local options shared by the UI and the system-bound in-call service. */
@@ -36,6 +37,30 @@ class AppPreferences(context: Context) {
         get() = preferences.getString("keypad_hand", "off").takeIf { it in HANDS } ?: "off"
         set(value) { require(value in HANDS); preferences.edit().putString("keypad_hand", value).apply() }
 
+    var callingSim: CallingSimPreference
+        get() {
+            val storedMode = preferences.getString("calling_sim_mode", CallingSimMode.SYSTEM.name)
+            val mode = CallingSimMode.entries.firstOrNull { it.name == storedMode } ?: CallingSimMode.ASK
+            return if (mode == CallingSimMode.SAVED) CallingSimPreference(
+                mode,
+                preferences.getString("calling_sim_key", null),
+                preferences.getString("calling_sim_label", null),
+            ) else CallingSimPreference(mode)
+        }
+        set(value) {
+            require(value.mode != CallingSimMode.SAVED || !value.accountKey.isNullOrBlank())
+            // One Editor commit publishes a complete preference to every observer.
+            preferences.edit().putString("calling_sim_mode", value.mode.name).apply {
+                if (value.mode == CallingSimMode.SAVED) {
+                    putString("calling_sim_key", value.accountKey)
+                    putString("calling_sim_label", value.accountLabel)
+                } else {
+                    remove("calling_sim_key")
+                    remove("calling_sim_label")
+                }
+            }.apply()
+        }
+
     val favoriteContactIds: Set<Long>
         get() = preferences.getStringSet("favorite_contact_ids", emptySet()).orEmpty()
             .mapNotNull(String::toLongOrNull).filter { it > 0 }.toSet()
@@ -49,7 +74,7 @@ class AppPreferences(context: Context) {
         preferences.edit().putStringSet("favorite_contact_ids", next.map(Long::toString).toSet()).apply()
     }
 
-    fun snapshot() = AppSettings(appearance, swipeEnabled, flipToSilence, announceSavedName, keypadHand, favoriteContactIds)
+    fun snapshot() = AppSettings(appearance, swipeEnabled, flipToSilence, announceSavedName, keypadHand, favoriteContactIds, callingSim)
 
     /** The returned handle keeps the listener alive and must be closed with its owner's lifecycle. */
     fun observe(listener: () -> Unit): AutoCloseable {

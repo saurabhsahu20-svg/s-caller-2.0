@@ -7,7 +7,7 @@ from unittest import mock
 import xml.etree.ElementTree as ET
 
 from emulator_smoke import (CheckFailure, Harness, OUTGOING_NUMBER, PACKAGE, TELEPHONY_SERVICE,
-                            matches_test_handle, parse_live_calls, visible_exact_number)
+                            matches_test_handle, parse_live_calls, visible_exact_number, incoming_slider)
 
 
 # Actual CallsManager.mCalls line from API 37 run 46017194627. The same call is
@@ -40,6 +40,30 @@ def dump(current="", boundary="  mCallAudioManager:"):
         + "\n  Historical Events:\n    CallTC@1 [past](MT - incoming)\n"
         + "      14:39:58.519 - SET_RINGING (successful incoming call)\n"
     )
+
+
+class IncomingSliderOracleTest(unittest.TestCase):
+    def fixture(self, *, track_enabled="true", direction_enabled="true", label="Slide right to hold and answer", package=PACKAGE):
+        return ET.fromstring(f'<hierarchy><node package="{package}" enabled="{track_enabled}" '
+                             'content-desc="Incoming call slider" bounds="[28,400][382,488]" clickable="false"/>'
+                             f'<node package="{package}" enabled="{direction_enabled}" '
+                             f'content-desc="{label}" bounds="[220,490][382,540]"/></hierarchy>')
+
+    def test_enabled_track_and_exact_waiting_direction_are_available_without_a_tap_action(self):
+        node = incoming_slider(self.fixture(), "Hold & answer")
+        self.assertIsNotNone(node)
+        self.assertEqual(node.get("clickable"), "false")
+        self.assertIsNone(incoming_slider(self.fixture(), "Answer"))
+
+    def test_disabled_busy_or_foreign_direction_is_not_actionable(self):
+        for values in ({"track_enabled": "false"}, {"direction_enabled": "false"}, {"package": "another.app"}):
+            self.assertIsNone(incoming_slider(self.fixture(**values), "Hold & answer"))
+
+    def test_duplicate_tracks_fail_closed_instead_of_guessing(self):
+        tree = self.fixture()
+        tree.append(ET.fromstring(f'<node package="{PACKAGE}" enabled="true" '
+                                 'content-desc="Incoming call slider" bounds="[28,700][382,788]"/>'))
+        self.assertIsNone(incoming_slider(tree, "Hold & answer"))
 
 
 class LiveTelecomParserTest(unittest.TestCase):

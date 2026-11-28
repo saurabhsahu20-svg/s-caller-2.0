@@ -82,3 +82,9 @@ These tests do not establish carrier connectivity, emergency behavior, microphon
 11. [Emulator verbose command-line option](https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/emu/cmdline/src/android/cmdline-option.cpp) and [debug logging configuration](https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/emu/base/logging/src/android/base/logging/LogConfiguration.cpp)
 12. [Emulator modem loopback listener implementation](https://android.googlesource.com/platform/external/qemu/+/emu-master-dev/android/third_party/modem-simulator/common/libs/fs/shared_fd.cpp)
 13. [Virtual modem remote incoming/hangup and native call operations](https://android.googlesource.com/device/google/cuttlefish/+/refs/heads/master/host/commands/modem_simulator/call_service.cpp)
+
+## 2.6 regression coverage
+
+The compact history fixtures physically distinguish row taps, explicit phone taps and swipes. Existing provider-backed deletion tests retain frozen exact-ID scopes. SIM tests cover persisted SYSTEM/ASK/SAVED choices, missing permissions/accounts, exact selection between same-carrier accounts and actual MainActivity settings/keypad recreation. No emergency call is placed; pure policy checks cover the platform classification result.
+
+Incoming-call feature instrumentation checks physical left/right release, short/cancelled/vertical/off-thumb/reversed/multi-pointer gestures, duplicate dispatch, changed call ID and operation availability, accessible actions and RTL direction. The live Android 17 smoke obtains the pinned slider's current UI bounds and performs real `input swipe` gestures for Answer, Decline and Hold & answer, followed by independent Telecom-state assertions. The thirteen runtime gates remain required.

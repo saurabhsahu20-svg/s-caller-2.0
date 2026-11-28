@@ -16,7 +16,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-enum class Symbol { PHONE, END_CALL, KEYPAD, CONTACTS, RECENTS, SETTINGS, SEARCH, CLOSE, CHECK, SHIELD, VOLUME, MIC, HOLD, BACKSPACE, PLUS, CHEVRON, SIM, BELL, LOCK, ARROW_BACK, INCOMING, OUTGOING, MISSED, MESSAGE, STAR, STAR_FILLED, CAMERA, WHATSAPP, TELEGRAM, FLIP, HAND, SWAP, MERGE, GROUP, COPY, SHARE, INFO, MORE }
+enum class Symbol { PHONE, END_CALL, KEYPAD, CONTACTS, RECENTS, SETTINGS, SEARCH, CLOSE, CHECK, SHIELD, VOLUME, MIC, HOLD, BACKSPACE, PLUS, CHEVRON, SIM, BELL, LOCK, ARROW_BACK, INCOMING, OUTGOING, MISSED, MESSAGE, STAR, STAR_FILLED, CAMERA, WHATSAPP, TELEGRAM, FLIP, HAND, SWAP, MERGE, GROUP, COPY, SHARE, INFO, MORE, DELETE }
 
 /** Small original vector drawings, so the APK does not ship a large icon pack. */
 @Composable
@@ -42,6 +42,12 @@ fun SIcon(symbol: Symbol, modifier: Modifier = Modifier, color: Color = Material
                 Symbol.SETTINGS -> { drawCircle(color, 7f, Offset(12f, 12f), style = line); drawCircle(color, 2.5f, Offset(12f, 12f), style = line); for (i in 0..7) { val a = i * kotlin.math.PI / 4; ln((12 + 8 * kotlin.math.cos(a)).toFloat(), (12 + 8 * kotlin.math.sin(a)).toFloat(), (12 + 10 * kotlin.math.cos(a)).toFloat(), (12 + 10 * kotlin.math.sin(a)).toFloat()) } }
                 Symbol.SEARCH -> { drawCircle(color, 6.5f, Offset(10f, 10f), style = line); ln(15f, 15f, 21f, 21f) }
                 Symbol.CLOSE -> { ln(6f, 6f, 18f, 18f); ln(18f, 6f, 6f, 18f) }
+                Symbol.DELETE -> {
+                    ln(4f, 6f, 20f, 6f)
+                    drawPath(Path().apply { moveTo(9f, 6f); lineTo(9f, 3f); lineTo(15f, 3f); lineTo(15f, 6f) }, color, style = line)
+                    drawPath(Path().apply { moveTo(6f, 6f); lineTo(7f, 21f); lineTo(17f, 21f); lineTo(18f, 6f) }, color, style = line)
+                    ln(10f, 10f, 10.5f, 17f); ln(14f, 10f, 13.5f, 17f)
+                }
                 Symbol.CHECK -> { ln(4f, 12f, 9f, 17f); ln(9f, 17f, 20f, 6f) }
                 Symbol.SHIELD -> { drawPath(Path().apply { moveTo(12f, 2f); lineTo(21f, 6f); lineTo(19f, 15f); quadraticBezierTo(17f, 19f, 12f, 22f); quadraticBezierTo(7f, 19f, 5f, 15f); lineTo(3f, 6f); close() }, color, style = line); ln(8f, 11f, 11f, 14f); ln(11f, 14f, 16f, 9f) }
                 Symbol.VOLUME -> { drawPath(Path().apply { moveTo(3f, 9f); lineTo(7f, 9f); lineTo(12f, 5f); lineTo(12f, 19f); lineTo(7f, 15f); lineTo(3f, 15f); close() }, color, style = line); drawArc(color, -55f, 110f, false, Offset(9f, 5f), Size(12f, 14f), style = line); drawArc(color, -55f, 110f, false, Offset(12f, 8f), Size(6f, 8f), style = line) }

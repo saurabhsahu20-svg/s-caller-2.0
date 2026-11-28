@@ -5,7 +5,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.scaller.premium.telecom.CallInfo
@@ -20,9 +19,10 @@ fun IncomingCallActions(
     hasOtherActiveCall: Boolean,
     onAnswer: () -> Unit,
     onDecline: () -> Unit,
+    showExplanation: Boolean = true,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        if (hasOtherActiveCall || !call.canAnswer) {
+        if (showExplanation && (hasOtherActiveCall || !call.canAnswer)) {
             Text(
                 if (call.canAnswer) "Keep your current call on hold and answer this caller."
                 else call.answerUnavailableReason ?: "Answer is temporarily unavailable. Check your other call.",
@@ -32,13 +32,15 @@ fun IncomingCallActions(
             )
             Spacer(Modifier.height(18.dp))
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            IncomingAction("Decline", Symbol.END_CALL, DeclineRed, true, onDecline)
-            IncomingAction(
-                if (call.answerRequiresHold) "Hold & answer" else "Answer",
-                Symbol.PHONE, AcceptGreen, call.canAnswer && !operationInProgress, onAnswer,
-            )
-        }
+        IncomingCallSlider(
+            callId = call.id,
+            answerLabel = if (call.answerRequiresHold) "Hold & answer" else "Answer",
+            answerEnabled = call.canAnswer,
+            enabled = call.state == CallStatus.RINGING,
+            operationInProgress = operationInProgress,
+            onAnswer = onAnswer,
+            onDecline = onDecline,
+        )
     }
 }
 
@@ -127,17 +129,5 @@ fun MultiCallControls(
                 Text("Manage participants")
             }
         }
-    }
-}
-
-@Composable
-private fun IncomingAction(label: String, symbol: Symbol, background: Color, enabled: Boolean, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        FilledIconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(80.dp),
-            colors = IconButtonDefaults.filledIconButtonColors(containerColor = background, contentColor = Color.White)) {
-            SIcon(symbol, Modifier.size(32.dp), if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, label)
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
     }
 }

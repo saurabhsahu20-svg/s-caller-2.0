@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -13,6 +14,8 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -30,31 +33,41 @@ class MultiCallControlsTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun waitingAnswerUsesHoldLabel_andPendingOrUnavailableAnswerKeepsDeclineUsable() {
+    fun waitingSlideUsesHoldLabel_andBlocksActionsDuringAPendingOperation() {
         val waiting = mutableStateOf(call("waiting", CallStatus.RINGING).copy(answerRequiresHold = true))
         val pending = mutableStateOf(false)
         var answers = 0
         var declines = 0
         compose.setContent {
             MaterialTheme {
-                IncomingCallActions(waiting.value, pending.value, true,
-                    onAnswer = { answers++ }, onDecline = { declines++ })
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(320.dp)) {
+                        IncomingCallActions(waiting.value, pending.value, true,
+                            onAnswer = { answers++ }, onDecline = { declines++ })
+                    }
+                }
             }
         }
-        compose.onNodeWithContentDescription("Hold & answer").assertIsEnabled().performTouchInput { click() }
-        compose.onNodeWithContentDescription("Decline").assertIsEnabled().performTouchInput { click() }
-        compose.runOnIdle { assertEquals(1, answers); assertEquals(1, declines); pending.value = true }
-        compose.onNodeWithContentDescription("Hold & answer").assertIsNotEnabled().performTouchInput { click() }
-        compose.onNodeWithContentDescription("Decline").assertIsEnabled().performTouchInput { click() }
+        compose.onNodeWithContentDescription("Slide right to hold and answer").assertIsEnabled()
+        compose.onNodeWithTag("incoming-call-slider").performTouchInput {
+            swipe(center, Offset(width * .95f, centerY), durationMillis = 350)
+        }
+        compose.runOnIdle { assertEquals(1, answers); assertEquals(0, declines); pending.value = true }
+        compose.onNodeWithContentDescription("Slide right to hold and answer").assertIsNotEnabled()
+        compose.onNodeWithTag("incoming-call-slider").performTouchInput {
+            swipe(center, Offset(width * .95f, centerY), durationMillis = 350)
+        }
         compose.runOnIdle {
             assertEquals("A second answer must not be sent during an operation", 1, answers)
-            assertEquals(2, declines)
             pending.value = false
             waiting.value = waiting.value.copy(canAnswer = false, answerRequiresHold = false)
         }
-        compose.onNodeWithContentDescription("Answer").assertIsNotEnabled().performTouchInput { click() }
-        compose.onNodeWithContentDescription("Decline").assertIsEnabled().performTouchInput { click() }
-        compose.runOnIdle { assertEquals(1, answers); assertEquals(3, declines) }
+        compose.onNodeWithContentDescription("Slide right to answer").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Slide left to decline").assertIsEnabled()
+        compose.onNodeWithTag("incoming-call-slider").performTouchInput {
+            swipe(center, Offset(width * .05f, centerY), durationMillis = 350)
+        }
+        compose.runOnIdle { assertEquals(1, answers); assertEquals(1, declines) }
     }
 
     @Test
