@@ -8,7 +8,7 @@ The keypad now uses the bounded space above navigation. The number field, SIM/ma
 
 Normal entry uses the app's number keys. **Edit** opens a separate text editor for cursor placement, selection and pasting. **Use number** applies the draft; Cancel discards it. This keeps the system keyboard from resizing the live keypad. The clear button and long-press backspace clear the number. Long-press zero enters plus.
 
-The left/right hand preference remains physical, including in RTL layouts. In compact windows or with large fonts, Message/WhatsApp/Telegram move into **More** so Call and backspace remain visible. Very short windows scroll only the digit grid. Contact matching, SIM selection and external-app shortcuts keep their existing behavior.
+The left/right hand preference remains physical, including in RTL layouts. In compact windows or with large fonts, Message/WhatsApp/Telegram move into the **three-dot More button** so Call and backspace remain visible. Very short windows scroll only the digit grid. Contact matching, SIM selection and external-app shortcuts keep their existing behavior.
 
 ## Edit and delete call entries
 

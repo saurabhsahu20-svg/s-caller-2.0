@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
@@ -46,7 +49,7 @@ class DialerKeypadStabilityTest {
         var selected = 0
         var calls = 0
         compose.setContent {
-            SCallerTheme("emerald") {
+            KeypadFixtureTheme {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     DialerKeypad(
                         number.value, { number.value = it }, { calls++ }, "off",
@@ -98,7 +101,7 @@ class DialerKeypadStabilityTest {
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, 1.6f)) {
-                SCallerTheme("emerald") {
+                KeypadFixtureTheme {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                         DialerKeypad(
                             number.value, { number.value = it }, { calls++ }, "right",
@@ -137,7 +140,7 @@ class DialerKeypadStabilityTest {
         var selected = 0
         var calledNumber: String? = null
         compose.setContent {
-            SCallerTheme("emerald") {
+            KeypadFixtureTheme {
                 Box(Modifier.fillMaxSize()) {
                     DialerKeypad(
                         number.value, { number.value = it }, { calledNumber = number.value }, "off",
@@ -173,6 +176,18 @@ class DialerKeypadStabilityTest {
         }
         compose.onNodeWithTag("dialer-call").performClick()
         compose.runOnIdle { assertEquals("+1 5551230099", calledNumber) }
+    }
+
+    @Composable
+    private fun KeypadFixtureTheme(content: @Composable () -> Unit) {
+        SCallerTheme("emerald") {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background,
+                contentColor = MaterialTheme.colorScheme.onBackground,
+                content = content,
+            )
+        }
     }
 
     private fun assertSameBounds(expected: Rect, actual: Rect) {

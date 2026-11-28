@@ -24,6 +24,7 @@ PREVIEWS = (
     "feature-keypad-left.png", "feature-keypad-right.png",
     "feature-keypad-stable-matches.png", "feature-keypad-compact.png",
     "feature-history-delete-confirmation.png",
+    "feature-history-filtered-row.png",
 )
 
 

@@ -16,7 +16,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-enum class Symbol { PHONE, END_CALL, KEYPAD, CONTACTS, RECENTS, SETTINGS, SEARCH, CLOSE, CHECK, SHIELD, VOLUME, MIC, HOLD, BACKSPACE, PLUS, CHEVRON, SIM, BELL, LOCK, ARROW_BACK, INCOMING, OUTGOING, MISSED, MESSAGE, STAR, STAR_FILLED, CAMERA, WHATSAPP, TELEGRAM, FLIP, HAND, SWAP, MERGE, GROUP, COPY, SHARE, INFO }
+enum class Symbol { PHONE, END_CALL, KEYPAD, CONTACTS, RECENTS, SETTINGS, SEARCH, CLOSE, CHECK, SHIELD, VOLUME, MIC, HOLD, BACKSPACE, PLUS, CHEVRON, SIM, BELL, LOCK, ARROW_BACK, INCOMING, OUTGOING, MISSED, MESSAGE, STAR, STAR_FILLED, CAMERA, WHATSAPP, TELEGRAM, FLIP, HAND, SWAP, MERGE, GROUP, COPY, SHARE, INFO, MORE }
 
 /** Small original vector drawings, so the APK does not ship a large icon pack. */
 @Composable
@@ -53,6 +53,7 @@ fun SIcon(symbol: Symbol, modifier: Modifier = Modifier, color: Color = Material
                 Symbol.COPY -> { drawRoundRect(color, Offset(8f, 7f), Size(12f, 15f), androidx.compose.ui.geometry.CornerRadius(2f), style = line); drawPath(Path().apply { moveTo(15f, 3f); lineTo(5f, 3f); quadraticBezierTo(3f, 3f, 3f, 5f); lineTo(3f, 16f) }, color, style = line) }
                 Symbol.SHARE -> { ln(7f, 11f, 17f, 6f); ln(7f, 13f, 17f, 18f); drawCircle(color, 2.5f, Offset(5f, 12f), style = line); drawCircle(color, 2.5f, Offset(19f, 5f), style = line); drawCircle(color, 2.5f, Offset(19f, 19f), style = line) }
                 Symbol.INFO -> { drawCircle(color, 9f, Offset(12f, 12f), style = line); drawCircle(color, 1f, Offset(12f, 7f)); ln(12f, 11f, 12f, 17f) }
+                Symbol.MORE -> for (i in 0..2) drawCircle(color, 1.8f, Offset(5f + i * 7f, 12f))
                 Symbol.BACKSPACE -> { drawPath(Path().apply { moveTo(9f, 5f); lineTo(21f, 5f); lineTo(21f, 19f); lineTo(9f, 19f); lineTo(2f, 12f); close() }, color, style = line); ln(12f, 9f, 17f, 15f); ln(17f, 9f, 12f, 15f) }
                 Symbol.PLUS -> { ln(12f, 4f, 12f, 20f); ln(4f, 12f, 20f, 12f) }
                 Symbol.CHEVRON -> { ln(9f, 5f, 16f, 12f); ln(16f, 12f, 9f, 19f) }

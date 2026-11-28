@@ -15,7 +15,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -23,10 +23,12 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextReplacement
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.scaller.premium.MainActivity
@@ -84,7 +86,7 @@ class CallHistoryFlowTest {
             SyntheticHistory(context).use { fixture ->
                 val number = "+12025550179"
                 val selectedId = fixture.insert("Fixture delete target", number)
-                fixture.insert("Fixture edit target", number)
+                val editId = fixture.insert("Fixture edit target", number)
                 fixture.insert("Fixture untouched target", number)
                 val before = fixture.rows()
                 assertEquals(3, before.size)
@@ -94,8 +96,10 @@ class CallHistoryFlowTest {
                 compose.waitUntil(10_000) {
                     compose.onAllNodesWithText("Select").fetchSemanticsNodes().size == 1
                 }
-                compose.onNode(hasSetTextAction()).performTextReplacement("Fixture delete target")
-                compose.onNodeWithText("More").performScrollTo().performClick()
+                searchHistory("Fixture delete target")
+                showRecord(selectedId, "Fixture delete target")
+                capturePreview(compose.onRoot(), "feature-history-filtered-row.png")
+                compose.onNodeWithText("More").performClick()
                 compose.onNodeWithText("Delete this call").performClick()
                 compose.onNodeWithText("Delete this call?").assertIsDisplayed()
                 capturePreview(compose.onNode(isDialog()), "feature-history-delete-confirmation.png")
@@ -103,7 +107,8 @@ class CallHistoryFlowTest {
                 compose.onNodeWithText("Cancel").performClick()
                 assertEquals("Cancel must preserve every inserted field", before, fixture.rows())
 
-                compose.onNodeWithText("More").performScrollTo().performClick()
+                showRecord(selectedId, "Fixture delete target")
+                compose.onNodeWithText("More").performClick()
                 compose.onNodeWithText("Delete this call").performClick()
                 compose.onNodeWithText("Delete").performClick()
                 compose.waitUntil(10_000) { selectedId !in fixture.rows() }
@@ -113,12 +118,13 @@ class CallHistoryFlowTest {
                 assertEquals("Other calls for the same number must keep their original metadata",
                     before.filterKeys { it != selectedId }, fixture.rows())
 
-                compose.onNode(hasScrollAction()).performScrollToIndex(0)
+                compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
                 compose.waitUntil(10_000) {
                     compose.onAllNodesWithText("Select").fetchSemanticsNodes().size == 1
                 }
-                compose.onNode(hasSetTextAction()).performTextReplacement("Fixture edit target")
-                compose.onNodeWithText("More").performScrollTo().performClick()
+                searchHistory("Fixture edit target")
+                showRecord(editId, "Fixture edit target")
+                compose.onNodeWithText("More").performClick()
                 compose.onNodeWithText("Edit number before call").performClick()
                 compose.onNode(tabRole and hasText("Keypad")).assertIsSelected()
                 compose.onNodeWithTag("dialer-number").assertTextContains(number).assertIsDisplayed()
@@ -131,6 +137,31 @@ class CallHistoryFlowTest {
         } finally {
             observerScope.cancel()
         }
+    }
+
+    private fun searchHistory(name: String) {
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        compose.onNode(hasSetTextAction()).performTextReplacement(name)
+        // Search changes the LazyColumn's item topology. Dismiss the IME before
+        // scrolling so its focus/viewport adjustment cannot bring the header back.
+        closeSoftKeyboard()
+        compose.waitForIdle()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("1 shown").fetchSemanticsNodes().size == 1
+        }
+        compose.onNode(hasSetTextAction()).assertTextContains(name)
+    }
+
+    private fun showRecord(id: Long, name: String) {
+        // Address the exact fixture record, then fetch fresh semantics after the
+        // lazy list composes it. Never carry a child interaction through scrolling.
+        compose.onNode(hasScrollToIndexAction()).performScrollToKey("recent:$id")
+        compose.waitForIdle()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("More").fetchSemanticsNodes().size == 1
+        }
+        compose.onNode(hasText(name) and !hasSetTextAction()).assertIsDisplayed()
+        compose.onNodeWithText("More").assertIsDisplayed()
     }
 
     private data class FixtureRow(val name: String, val number: String, val date: Long, val duration: Long, val type: Int)

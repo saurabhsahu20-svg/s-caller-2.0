@@ -194,8 +194,8 @@ fun DialerKeypad(
                                 .semantics { contentDescription = "Delete digit; hold to clear number" }.testTag("dialer-backspace"),
                             contentAlignment = Alignment.Center,
                         ) { SIcon(Symbol.BACKSPACE, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        if (compact) TextButton(onClick = { focus.clearFocus(); moreActions = true }, modifier = Modifier.width(52.dp).fillMaxHeight().semantics { contentDescription = "More number actions" }, contentPadding = PaddingValues(0.dp)) {
-                            Text("More", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (compact) IconButton(onClick = { focus.clearFocus(); moreActions = true }, modifier = Modifier.width(52.dp).fillMaxHeight().semantics { contentDescription = "More number actions" }) {
+                            SIcon(Symbol.MORE, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
