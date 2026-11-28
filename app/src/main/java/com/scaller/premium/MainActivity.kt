@@ -51,6 +51,7 @@ import com.scaller.premium.telecom.SocialActions
 import com.scaller.premium.telecom.SocialApp
 import com.scaller.premium.ui.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -131,6 +132,9 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     var selectionMode by rememberSaveable { mutableStateOf(false) }
     var selectedCallIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     var detailCallId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingDeleteIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
+    var deleteConfirmationVisible by rememberSaveable { mutableStateOf(false) }
+    var deletingHistory by remember { mutableStateOf(false) }
     var socialTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var socialNumber by rememberSaveable { mutableStateOf("") }
     var socialError by rememberSaveable { mutableStateOf<String?>(null) }
@@ -147,6 +151,17 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         }
     }
     val settingsRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refreshAccess() }
+    val historyWriteRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        refreshAccess()
+        if (granted && pendingDeleteIds.isNotEmpty()) {
+            // Permission is not deletion consent: always show the frozen scope again.
+            deleteConfirmationVisible = true
+        } else if (!granted) {
+            pendingDeleteIds = emptyList()
+            deleteConfirmationVisible = false
+            message("Call history changes need permission. You can allow it from app settings.")
+        }
+    }
     fun openSettings(intent: Intent) {
         runCatching { settingsRequest.launch(intent) }.onFailure { message("This settings screen is unavailable. Open S Caller Premium in your phone's app settings.") }
     }
@@ -228,6 +243,91 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             .onFailure { message("Sharing is unavailable. Try copying a smaller selection instead.") }
     }
 
+    fun editNumber(number: String) {
+        if (number.isBlank()) return
+        // Editing a history number must never continue a previous pending call.
+        pendingCall = null
+        waitingPermission = false
+        choosingSimFor = null
+        accountPickerVisible = false
+        detailCallId = null
+        selectionMode = false
+        selectedCallIds = emptyList()
+        search = ""
+        digits = number.take(100)
+        destination = Destination.KEYPAD
+    }
+    fun allowHistoryChanges() {
+        access = DeviceAccess.read(context)
+        if (!access.defaultPhone) {
+            showSettings()
+            message("Set S Caller Premium as your default phone app to change call history.")
+        } else if (access.historyWrite) openSettings(applicationSettings(context))
+        else historyWriteRequest.launch(Manifest.permission.WRITE_CALL_LOG)
+    }
+    fun requestDelete(ids: Collection<Long>) {
+        if (deletingHistory) return
+        access = DeviceAccess.read(context)
+        if (!access.defaultPhone || !access.history) {
+            showSettings()
+            message("Default phone and Call history access are needed before deleting call entries.")
+            return
+        }
+        val confirmed = ids.distinct().sorted()
+        val available = recents.map { it.id }.toHashSet()
+        if (loading || dataError != null || confirmed.isEmpty() || confirmed.any { it <= 0 || it !in available }) {
+            message("Call history changed. Refresh and select the entries again.")
+            return
+        }
+        pendingDeleteIds = confirmed
+        detailCallId = null
+        if (access.historyWrite) deleteConfirmationVisible = true
+        else historyWriteRequest.launch(Manifest.permission.WRITE_CALL_LOG)
+    }
+    fun cancelDelete() {
+        if (deletingHistory) return
+        deleteConfirmationVisible = false
+        pendingDeleteIds = emptyList()
+    }
+    fun confirmDelete() {
+        if (deletingHistory) return
+        val confirmed = pendingDeleteIds.toList()
+        val available = recents.map { it.id }.toHashSet()
+        if (loading || dataError != null || confirmed.isEmpty() || confirmed.any { it !in available }) {
+            cancelDelete()
+            message("Call history changed. Refresh and select the entries again.")
+            return
+        }
+        deletingHistory = true
+        scope.launch {
+            try {
+                val result = CallHistoryActions.deleteCalls(context, confirmed)
+                val count = result.deletedCount
+                val outcome = when {
+                    result.completed && count == 0 -> "These call entries were already removed. History refreshed."
+                    result.completed -> "Deleted $count call ${if (count == 1) "entry" else "entries"}."
+                    result.outcomeUncertain -> "Deletion was interrupted. At least $count deletions confirmed; refresh history before trying again."
+                    result.failure == CallLogDeleteFailure.DEFAULT_PHONE_REQUIRED -> "Deleted $count entries. Default phone access changed; review Settings."
+                    result.failure == CallLogDeleteFailure.PERMISSION_REQUIRED -> "Deleted $count entries. Call history permission changed; review Settings."
+                    else -> "Deleted $count entries. Remaining changes could not be completed; history refreshed."
+                }
+                message(outcome)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: RuntimeException) {
+                message("Deletion could not be confirmed. Refresh history before trying again.")
+            } finally {
+                selectedCallIds = emptyList()
+                selectionMode = false
+                detailCallId = null
+                pendingDeleteIds = emptyList()
+                deleteConfirmationVisible = false
+                deletingHistory = false
+                refreshAccess()
+            }
+        }
+    }
+
     BackHandler(enabled = destination == Destination.SETTINGS) { destination = previousDestination }
     BackHandler(enabled = selectionMode) { selectionMode = false; selectedCallIds = emptyList() }
 
@@ -280,12 +380,36 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     val detailCall = if (access.history && dataError == null) recents.firstOrNull { it.id == detailCallId } else null
     if (detailCall != null) {
         val history = remember(recents, detailCall.id) { historyForRecord(recents, detailCall) }
-        val contact = if (access.contacts) detailCall.visibleNumberKey()?.let { key -> contacts.firstOrNull { historyNumberKey(it.number) == key } } else null
+        // A shared number can belong to several saved contacts. Only open an
+        // editor when one contact ID is identified; never choose an arbitrary one.
+        val contact = if (access.contacts) detailCall.visibleNumberKey()?.let { key ->
+            contacts.filter { historyNumberKey(it.number) == key }.distinctBy { it.id }.singleOrNull()
+        } else null
         CallHistoryDetailsSheet(detailCall, history, contact, onDismiss = { detailCallId = null },
             onCall = { detailCallId = null; requestCall(detailCall.number) },
             onMessage = { composeMessage(detailCall.number) },
+            onEditNumber = { editNumber(detailCall.number) },
+            onDelete = { requestDelete(listOf(detailCall.id)) },
+            onEditContact = contact?.let { saved -> { editPhoto(saved) } },
         )
     }
+
+    if (deleteConfirmationVisible && pendingDeleteIds.isNotEmpty()) AlertDialog(
+        onDismissRequest = ::cancelDelete,
+        title = { Text(if (pendingDeleteIds.size == 1) "Delete this call?" else "Delete ${pendingDeleteIds.size} calls?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("This permanently removes ${pendingDeleteIds.size} selected ${if (pendingDeleteIds.size == 1) "entry" else "entries"} from your phone's call history. Saved contacts are kept.")
+                if (deletingHistory) Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Deleting selected calls…")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = ::confirmDelete, enabled = !deletingHistory && !loading && dataError == null) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = ::cancelDelete, enabled = !deletingHistory) { Text("Cancel") } },
+    )
 
     if (accountPickerVisible) AlertDialog(
         onDismissRequest = { accountPickerVisible = false }, title = { Text("Calling account") },
@@ -392,6 +516,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                     onAppSettings = { openSettings(applicationSettings(context)) },
                     onSimNetwork = { openSimNetworkSettings(context).onFailure { message(it.message ?: "SIM settings could not be opened.") } },
                     onCallingSettings = { openCallingSettings(context).onFailure { message(it.message ?: "Open your phone's call settings.") } },
+                    onHistoryChanges = ::allowHistoryChanges,
                 )
                 else -> {
                     val searching = search.isNotBlank()
@@ -447,7 +572,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                                     leadingIcon = { SIcon(Symbol.SEARCH, color = MaterialTheme.colorScheme.onSurfaceVariant) }, shape = RoundedCornerShape(18.dp),
                                     trailingIcon = { if (search.isNotEmpty()) IconButton(onClick = { search = ""; if (selectionMode) selectedCallIds = emptyList() }) { SIcon(Symbol.CLOSE, description = "Clear search") } },
                                 )
-                                Text(if (selectionMode) "Select entries to copy or share numbers" else if (settings.swipeEnabled) "Swipe right to call · left to message" else "Tap a person to call · use Message to text", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
+                                Text(if (selectionMode) "Select entries to copy, share or delete" else if (settings.swipeEnabled) "Swipe right to call · left to message" else "Tap a person to call · use Message to text", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
                                 if (contactsPage && access.contacts) Text("Tap a photo to edit it in Contacts.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                                 if (destination == Destination.RECENTS && access.history && !loading && dataError == null) {
                                     Spacer(Modifier.height(12.dp))
@@ -459,6 +584,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                                             onSelectShown = { selectedCallIds = if (allShownSelected) emptyList() else shownRecents.map { it.id } },
                                             onCopy = ::copySelected, onShare = ::shareSelected,
                                             onCancel = { selectionMode = false; selectedCallIds = emptyList() },
+                                            onDelete = { requestDelete(selectedCallIds) },
                                         )
                                     } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                         Text("${shownRecents.size} shown", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
@@ -504,6 +630,8 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                                         selectionMode = selectionMode && destination == Destination.RECENTS,
                                         selected = entry.id in selectedCallIds,
                                         onSelect = { toggleSelection(entry.id) }, onDetails = { detailCallId = entry.id },
+                                        onEditNumber = { editNumber(entry.number) },
+                                        onDelete = { requestDelete(listOf(entry.id)) },
                                         onCall = { requestCall(entry.number) }, onMessage = { composeMessage(entry.number) },
                                         onWhatsApp = { openSocial(SocialApp.WHATSAPP, entry.number) }, onTelegram = { openSocial(SocialApp.TELEGRAM, entry.number) },
                                     )

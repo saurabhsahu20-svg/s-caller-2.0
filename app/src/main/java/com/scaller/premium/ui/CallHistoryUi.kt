@@ -8,6 +8,10 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -45,6 +49,7 @@ fun CallHistorySelectionBar(
     onCopy: () -> Unit,
     onShare: () -> Unit,
     onCancel: () -> Unit,
+    onDelete: (() -> Unit)? = null,
 ) {
     Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -60,7 +65,15 @@ fun CallHistorySelectionBar(
                 TextButton(onClick = onCopy, enabled = numberCount > 0, modifier = Modifier.weight(1f)) { SIcon(Symbol.COPY, Modifier.size(18.dp)); Spacer(Modifier.width(5.dp)); Text("Copy") }
                 TextButton(onClick = onShare, enabled = numberCount > 0, modifier = Modifier.weight(1f)) { SIcon(Symbol.SHARE, Modifier.size(18.dp)); Spacer(Modifier.width(5.dp)); Text("Share") }
             }
-            Text("Only visible phone numbers are copied or shared. Calls are not deleted.", style = MaterialTheme.typography.labelSmall)
+            if (onDelete != null) {
+                OutlinedButton(onClick = onDelete, enabled = selectedCount > 0,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("Delete selected calls")
+                }
+            }
+            Text(if (onDelete == null) "Only visible phone numbers are copied or shared." else
+                "Delete removes selected entries from your phone's call history after confirmation.", style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -77,7 +90,10 @@ fun CallHistoryCard(
     onMessage: () -> Unit,
     onWhatsApp: () -> Unit,
     onTelegram: () -> Unit,
+    onEditNumber: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
 ) {
+    var menuExpanded by remember(call.id, selectionMode) { mutableStateOf(false) }
     Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
         if (selectionMode) {
             Row(Modifier.fillMaxWidth().toggleable(selected, role = Role.Checkbox, onValueChange = { onSelect() }).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -95,6 +111,22 @@ fun CallHistoryCard(
                 Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(formatRecordedDuration(call.durationSeconds), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                     TextButton(onClick = onDetails) { SIcon(Symbol.INFO, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Details") }
+                    if (onEditNumber != null || onDelete != null) {
+                        Box {
+                            TextButton(onClick = { menuExpanded = true }) { Text("More") }
+                            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                if (onEditNumber != null) DropdownMenuItem(
+                                    text = { Text("Edit number before call") },
+                                    enabled = call.visibleNumberKey() != null,
+                                    onClick = { menuExpanded = false; onEditNumber() },
+                                )
+                                if (onDelete != null) DropdownMenuItem(
+                                    text = { Text("Delete this call", color = MaterialTheme.colorScheme.error) },
+                                    onClick = { menuExpanded = false; onDelete() },
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -110,6 +142,9 @@ fun CallHistoryDetailsSheet(
     onDismiss: () -> Unit,
     onCall: () -> Unit,
     onMessage: () -> Unit,
+    onEditNumber: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
+    onEditContact: (() -> Unit)? = null,
 ) {
     val counts = callHistoryCounts(history)
     val hasNumber = call.visibleNumberKey() != null
@@ -132,6 +167,19 @@ fun CallHistoryDetailsSheet(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(onClick = onCall, enabled = hasNumber, modifier = Modifier.weight(1f)) { SIcon(Symbol.PHONE, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Call") }
                     FilledTonalButton(onClick = onMessage, enabled = hasNumber, modifier = Modifier.weight(1f)) { SIcon(Symbol.MESSAGE, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Message") }
+                }
+            }
+            if (onEditNumber != null || onEditContact != null || onDelete != null) {
+                item(key = "detail-manage-actions") {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (onEditNumber != null) TextButton(onClick = onEditNumber, enabled = hasNumber,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Edit number before call") }
+                        if (onEditContact != null) TextButton(onClick = onEditContact,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Edit saved contact") }
+                        if (onDelete != null) OutlinedButton(onClick = onDelete,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Delete this call") }
+                    }
                 }
             }
             item(key = "recorded-times") {

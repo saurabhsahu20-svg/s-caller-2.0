@@ -15,7 +15,7 @@ object ContactActions {
         context.startActivity(intent)
         Result.success(Unit)
     } catch (_: ActivityNotFoundException) {
-        Result.failure(IllegalStateException("A contact editor is not available. Open your Contacts app to change the photo."))
+        Result.failure(IllegalStateException("A contact editor is not available. Open your Contacts app to edit this contact."))
     } catch (_: SecurityException) {
         Result.failure(IllegalStateException("This contact cannot be edited here. Open it in your Contacts app."))
     } catch (error: IllegalArgumentException) {

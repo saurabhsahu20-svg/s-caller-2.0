@@ -40,6 +40,7 @@ fun SettingsScreen(
     onAppSettings: () -> Unit,
     onSimNetwork: () -> Unit,
     onCallingSettings: () -> Unit,
+    onHistoryChanges: () -> Unit,
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
@@ -117,6 +118,19 @@ fun SettingsScreen(
         }
         SettingRow(Symbol.GROUP, "Call waiting & carrier settings", "Manage call waiting in your phone's calling settings", null, onCallingSettings)
 
+        SectionLabel("CALL RECORDING")
+        Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Call recording", style = MaterialTheme.typography.titleMedium)
+                Text("SIM call recording isn't available in S Caller.", style = MaterialTheme.typography.bodyLarge)
+                Text("Your phone's built-in Phone app may offer recording on supported devices and networks. Recording controls and announcements are managed by that app. S Caller cannot turn off its beep or announcement.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("This opens general phone call settings. A recording option may not be available on your phone.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = onCallingSettings, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Phone call settings") }
+            }
+        }
+
         SectionLabel("CALLING ACCESS")
         SettingRow(Symbol.PHONE, "Default phone app", "Receives and controls your calls", access.defaultPhone, onRole)
         SettingRow(Symbol.BELL, "Call notifications", "Incoming and ongoing call alerts", access.notifications, onNotifications)
@@ -125,6 +139,7 @@ fun SettingsScreen(
         SettingRow(Symbol.SIM, "Calling permission", "Place calls using your SIM", access.calling, onCallPermission)
         SettingRow(Symbol.CONTACTS, "Contacts", "Saved names, photos and Favorites", access.contacts, onContacts)
         SettingRow(Symbol.RECENTS, "Call history", "Recent, missed and outgoing calls", access.history, onHistory)
+        SettingRow(Symbol.RECENTS, "Call history changes", "Allow deleting call entries after confirmation", access.historyWrite, onHistoryChanges)
         SettingRow(Symbol.SIM, "SIM & network settings", "Choose SIMs and manage mobile networks", null, onSimNetwork)
 
         SectionLabel("AUDIO CAPABILITIES")

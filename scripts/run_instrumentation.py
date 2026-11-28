@@ -22,6 +22,8 @@ PREVIEWS = (
     "feature-app-icon.png",
     "feature-contact-card.png", "feature-main-favorites.png", "feature-settings.png",
     "feature-keypad-left.png", "feature-keypad-right.png",
+    "feature-keypad-stable-matches.png", "feature-keypad-compact.png",
+    "feature-history-delete-confirmation.png",
 )
 
 
@@ -33,9 +35,9 @@ def main() -> int:
     args.output.mkdir(parents=True, exist_ok=True)
     base = [args.adb, "-s", SERIAL]
 
-    def shell(*command: str) -> str:
+    def shell(*command: str, check: bool = True) -> str:
         return subprocess.run(base + ["shell", *command], capture_output=True,
-                              text=True, check=True, timeout=20).stdout.strip()
+                              text=True, check=check, timeout=20).stdout.strip()
 
     if shell("getprop", "ro.kernel.qemu") != "1" or shell("am", "get-current-user") != "0":
         raise SystemExit("Instrumentation is restricted to the disposable owner-user emulator")
@@ -46,11 +48,34 @@ def main() -> int:
         "runner": RUNNER,
         "serial": SERIAL,
         "android_sdk": shell("getprop", "ro.build.version.sdk"),
-        "scope": "Gestures, navigation, preferences, installed icon, history selection, multi-call control callbacks and intercepted composer/editor intents; no real calls or messages are sent",
+        "scope": "Gestures, navigation, preferences, installed icon, history selection, exact-ID deletion of synthetic call-log fixtures, multi-call control callbacks and intercepted composer/editor intents; no real calls or messages are sent",
     }
     output = ""
     previews_cleared = False
     try:
+        # Provision before am instrument. Revoking/changing role permissions from
+        # an instrumented test can kill its own process. This emulator is discarded
+        # after CI; the following incoming-call smoke also uses this same dialer.
+        sdk = int(summary["android_sdk"])
+        if sdk >= 29:
+            shell("cmd", "role", "add-role-holder", "--user", "0", "android.app.role.DIALER", PACKAGE)
+            holders = shell("cmd", "role", "get-role-holders", "--user", "0", "android.app.role.DIALER")
+            if PACKAGE not in holders.split():
+                raise RuntimeError("The disposable emulator did not grant the Phone role")
+        else:
+            shell("telecom", "set-default-dialer", PACKAGE)
+            if shell("telecom", "get-default-dialer") != PACKAGE:
+                raise RuntimeError("The disposable emulator did not select the default phone app")
+        for permission in ("READ_CALL_LOG", "WRITE_CALL_LOG"):
+            # The dialer role may already grant these restricted permissions.
+            # Redundant-grant shell errors are harmless only if state is granted.
+            shell("pm", "grant", PACKAGE, "android.permission." + permission, check=False)
+        package_state = shell("dumpsys", "package", PACKAGE)
+        (args.output / "instrumentation-permissions.txt").write_text(package_state, encoding="utf-8")
+        for permission in ("READ_CALL_LOG", "WRITE_CALL_LOG"):
+            if not re.search(r"android\.permission\." + permission + r":\s*granted=true", package_state):
+                raise RuntimeError("The disposable emulator did not grant " + permission)
+        summary["synthetic_call_log_access"] = "default phone app with READ_CALL_LOG and WRITE_CALL_LOG"
         shell("input", "keyevent", "KEYCODE_WAKEUP")
         shell("wm", "dismiss-keyguard")
         shell("run-as", PACKAGE, "rm", "-f", *("files/qa/" + name for name in PREVIEWS))
@@ -75,7 +100,7 @@ def main() -> int:
         output = "\n".join(chunk.decode(errors="replace") if isinstance(chunk, bytes) else chunk
                            for chunk in chunks if chunk)
         summary["failure"] = "Instrumentation exceeded the eight-minute timeout"
-    except subprocess.SubprocessError as error:
+    except (subprocess.SubprocessError, RuntimeError, ValueError) as error:
         summary["failure"] = str(error)
     finally:
         previews = []

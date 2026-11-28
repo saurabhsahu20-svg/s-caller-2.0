@@ -24,6 +24,7 @@ data class DeviceAccess(
     val notifications: Boolean,
     val fullScreen: Boolean,
     val incomingChannel: Boolean,
+    val historyWrite: Boolean = false,
 ) {
     val ready: Boolean get() = defaultPhone && calling && notifications && fullScreen && incomingChannel
 
@@ -38,6 +39,7 @@ data class DeviceAccess(
                 calling = allowed(Manifest.permission.CALL_PHONE),
                 contacts = allowed(Manifest.permission.READ_CONTACTS),
                 history = allowed(Manifest.permission.READ_CALL_LOG),
+                historyWrite = allowed(Manifest.permission.WRITE_CALL_LOG),
                 notifications = NotificationManagerCompat.from(context).areNotificationsEnabled() &&
                     (Build.VERSION.SDK_INT < 33 || allowed(Manifest.permission.POST_NOTIFICATIONS)),
                 fullScreen = Build.VERSION.SDK_INT < 34 || notificationManager?.canUseFullScreenIntent() == true,
