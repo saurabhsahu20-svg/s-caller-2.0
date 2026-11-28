@@ -18,9 +18,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FilterInputStream
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
@@ -188,11 +191,35 @@ class CallPhotoLoaderTest {
                 val top = (index / 2 * 32).toFloat()
                 canvas.drawRect(left, top, left + 48f, top + 32f, paint)
             }
-            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it)) }
-            ExifInterface(file.absolutePath).apply {
-                setAttribute(ExifInterface.TAG_ORIENTATION, orientation.toString())
-                saveAttributes()
+            val jpeg = ByteArrayOutputStream().use { output ->
+                check(bitmap.compress(Bitmap.CompressFormat.JPEG, 100, output))
+                output.toByteArray()
             }
+            check(jpeg.size > 2 && jpeg[0] == 0xff.toByte() && jpeg[1] == 0xd8.toByte()) {
+                "The synthetic bitmap must encode as an actual JPEG with a start-of-image marker"
+            }
+            // Insert a standard APP1 segment after SOI: Exif ID, big-endian TIFF header,
+            // and one primary-IFD SHORT orientation tag. Framework EXIF writing rejects
+            // this generated JPEG on API 26; decoding still uses the real native reader.
+            val app1 = ByteBuffer.allocate(36).order(ByteOrder.BIG_ENDIAN).apply {
+                put(0xff.toByte()).put(0xe1.toByte()) // APP1 marker
+                putShort(34) // Segment length includes the length field, not the marker.
+                put(byteArrayOf(0x45, 0x78, 0x69, 0x66, 0, 0)) // Exif followed by two zero bytes
+                putShort(0x4d4d).putShort(42).putInt(8) // MM, TIFF magic, first IFD offset
+                putShort(1) // One directory entry
+                putShort(0x0112).putShort(3).putInt(1) // Orientation, SHORT, one value
+                putShort(orientation.toShort()).putShort(0) // Inline value and padding
+                putInt(0) // No following IFD
+            }.array()
+            file.outputStream().use { output ->
+                output.write(jpeg, 0, 2)
+                output.write(app1)
+                output.write(jpeg, 2, jpeg.size - 2)
+            }
+            val recordedOrientation = file.inputStream().use { input ->
+                ExifInterface(input).getAttributeInt(ExifInterface.TAG_ORIENTATION, -1)
+            }
+            assertEquals("Native EXIF reader recognizes the fixture orientation", orientation, recordedOrientation)
             return file
         } catch (failure: Throwable) {
             file.delete()
