@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.media.ExifInterface
 import android.os.Looper
 import androidx.compose.material3.Text
 import androidx.compose.runtime.SideEffect
@@ -15,6 +14,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayInputStream
@@ -199,8 +199,8 @@ class CallPhotoLoaderTest {
                 "The synthetic bitmap must encode as an actual JPEG with a start-of-image marker"
             }
             // Insert a standard APP1 segment after SOI: Exif ID, big-endian TIFF header,
-            // and one primary-IFD SHORT orientation tag. Framework EXIF writing rejects
-            // this generated JPEG on API 26; decoding still uses the real native reader.
+            // and one primary-IFD SHORT orientation tag. Construct it independently of
+            // the compatibility EXIF reader so all eight expected values remain meaningful.
             val app1 = ByteBuffer.allocate(36).order(ByteOrder.BIG_ENDIAN).apply {
                 put(0xff.toByte()).put(0xe1.toByte()) // APP1 marker
                 putShort(34) // Segment length includes the length field, not the marker.
@@ -216,10 +216,12 @@ class CallPhotoLoaderTest {
                 output.write(app1)
                 output.write(jpeg, 2, jpeg.size - 2)
             }
+            assertTrue("Compact EXIF fixture must stay under 5,000 bytes to cover the short-JPEG regression",
+                file.length() < 5_000L)
             val recordedOrientation = file.inputStream().use { input ->
                 ExifInterface(input).getAttributeInt(ExifInterface.TAG_ORIENTATION, -1)
             }
-            assertEquals("Native EXIF reader recognizes the fixture orientation", orientation, recordedOrientation)
+            assertEquals("Compatibility EXIF reader recognizes the fixture orientation", orientation, recordedOrientation)
             return file
         } catch (failure: Throwable) {
             file.delete()

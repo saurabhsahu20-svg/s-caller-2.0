@@ -4,7 +4,6 @@ import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
-import android.media.ExifInterface
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -13,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.exifinterface.media.ExifInterface
 import java.io.IOException
 import java.io.InputStream
 import kotlinx.coroutines.CancellationException
@@ -109,6 +109,7 @@ private suspend fun decodeProviderPhoto(openStream: () -> InputStream?): Bitmap?
     headerStream.use { BitmapFactory.decodeStream(it, null, bounds) }
     val sample = callPhotoSampleSize(bounds.outWidth, bounds.outHeight) ?: return null
     currentCoroutineContext().ensureActive()
+    // The compatibility reader handles short JPEGs rejected by Android 8's framework reader.
     val orientation = try {
         openStream()?.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
             ?: return null

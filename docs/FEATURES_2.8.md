@@ -14,7 +14,7 @@ The call screen uses the contact provider's full-size photo URI, where a full-si
 
 When there is no saved photo, access is unavailable or decoding fails, the app displays the caller's readable name/number with its default portrait treatment. A conference uses the group treatment rather than assigning the conference to one participant's photo.
 
-Loading is bounded and runs away from the UI thread. The current call ID and photo URI identify the displayed result, so an older caller's delayed image cannot appear after a new caller becomes primary. Call controls do not wait for a photo to finish loading.
+Loading is bounded and runs away from the UI thread. AndroidX ExifInterface reads photo orientation consistently across the supported Android versions, including compact JPEGs. The current call ID and photo URI identify the displayed result, so an older caller's delayed image cannot appear after a new caller becomes primary. Call controls do not wait for a photo to finish loading.
 
 ## Retained behavior
 
@@ -24,4 +24,4 @@ The original green app icon, grouped history, explicit history deletion, incomin
 
 Executed test counts, native screenshots and virtual-modem results are recorded in [the build report](BUILD_STATUS.md). Photo tests use synthetic images and local image-stream fixtures. The automated runtime checks do not establish every manufacturer's camera/contact-provider behavior or physical SIM/carrier behavior; the new photo cases are included in [the device plan](DEVICE_TEST_PLAN.md).
 
-Platform references: [Contacts photo URI fields](https://developer.android.com/reference/android/provider/ContactsContract.ContactsColumns#PHOTO_URI), [BitmapFactory stream decoding](https://developer.android.com/reference/android/graphics/BitmapFactory) and [ExifInterface photo orientation](https://developer.android.com/reference/android/media/ExifInterface).
+Platform references: [Contacts photo URI fields](https://developer.android.com/reference/android/provider/ContactsContract.ContactsColumns#PHOTO_URI), [BitmapFactory stream decoding](https://developer.android.com/reference/android/graphics/BitmapFactory), [AndroidX ExifInterface](https://developer.android.com/jetpack/androidx/releases/exifinterface) and [Android's compatibility recommendation](https://developer.android.com/reference/android/media/ExifInterface).
