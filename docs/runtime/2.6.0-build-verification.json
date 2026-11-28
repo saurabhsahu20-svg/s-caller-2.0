@@ -1,0 +1,114 @@
+{
+  "source_commit": "61bc0f760d7928c9b79d2542103044cd87e0f936",
+  "workflow_run": 46160965367,
+  "workflow_conclusion": "success",
+  "jobs": [
+    {
+      "id": 141027960170,
+      "name": "Compile, test, lint and package",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141028674938,
+      "name": "Android 8 minimum-version feature tests",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141028674989,
+      "name": "Android 17 feature and incoming call tests",
+      "status": "completed",
+      "conclusion": "success"
+    }
+  ],
+  "unit_test_summary": {
+    "tests": 127,
+    "failures": 0,
+    "skipped": 0
+  },
+  "focused_unit_summaries": {
+    "com.scaller.premium.data.CallingSimPreferenceTest": {
+      "tests": 10,
+      "failures": 0,
+      "skipped": 0
+    },
+    "com.scaller.premium.data.CallHistoryGroupTest": {
+      "tests": 8,
+      "failures": 0,
+      "skipped": 0
+    },
+    "com.scaller.premium.telecom.OutgoingDispatchGuardTest": {
+      "tests": 10,
+      "failures": 0,
+      "skipped": 0
+    },
+    "com.scaller.premium.telecom.MultiCallPolicyTest": {
+      "tests": 34,
+      "failures": 0,
+      "skipped": 0
+    }
+  },
+  "lint_issues": {
+    "Fatal": 0,
+    "Error": 0,
+    "Warning": 24
+  },
+  "android_feature_tests": {
+    "26": 61,
+    "37": 61
+  },
+  "runtime_summary": {
+    "tests": 13,
+    "passed": 13,
+    "failed": 0,
+    "not_exercised": 0,
+    "cleanup_errors": []
+  },
+  "python_parser_transport_tests": 20,
+  "apk_identity": {
+    "ci_sha256": "1742cd21c903bf951399a95e860432628233b88f292eb9a79d0fa7c93bad549e",
+    "filename": "S-Caller-Premium-2.6.0-preview.apk",
+    "size_bytes": 11476672,
+    "sha256": "f079e5c24d137dcbb1a01acdf10778820ae1d47e4ebd717cf8590d16aa3e6f05",
+    "certificate_sha256": "bb734212d7dc70253bc443a460969797cd987938287fbb14ada19d5f2471a92f",
+    "signature_schemes": [
+      "v2",
+      "v3"
+    ],
+    "package": "com.scaller.premium.preview",
+    "version_name": "2.6.0-preview",
+    "version_code": 20600,
+    "min_sdk": 26,
+    "target_sdk": 37,
+    "byte_identical_non_meta_inf_entries": 70,
+    "icon_packaged_entry": "res/drawable-nodpi-v4/s_caller_icon_foreground.jpg",
+    "icon_sha256": "df423e57ca45dbe9cae3e1c7921405634e1bc2350f6dd2553c6d87ad7726d0b1",
+    "icon_matches_original_upload_bytes": true
+  },
+  "artifacts": {
+    "S-Caller-Premium-APK": {
+      "id": 15269537284,
+      "zip_sha256": "38a04f2743ff70f3164b15850fd92ba21d4b4e83853a22963489205196ba5085"
+    },
+    "verification-reports": {
+      "id": 15270330491,
+      "zip_sha256": "e99244efac78442c8aa4781e2d31d2d59c669d345b5ba988a1ab61348178098e"
+    },
+    "Android-8-compatibility-evidence": {
+      "id": 15270271152,
+      "zip_sha256": "d034f5862e2a31c27d83a1fa5ec9fd9307341e11275f5357c8e632d2099cfae9"
+    },
+    "Android-17-call-smoke-evidence": {
+      "id": 15270500620,
+      "zip_sha256": "6d8890c67f305305c745caed9d51e7a20abcd86cdd2e43cfec930e52025883e1"
+    }
+  },
+  "scope": "Compact tap-to-history rows, exact deletion scopes, pinned bidirectional incoming slider, persistent exact-account SIM choice, request cancellation, physical outgoing keypad and incoming/waiting slider Telecom transitions.",
+  "prior_failed_runs": [],
+  "limitations": [
+    "No physical Motorola device",
+    "No real SIM/carrier routing or audio test",
+    "No physical dual-SIM or Bluetooth verification"
+  ]
+}
