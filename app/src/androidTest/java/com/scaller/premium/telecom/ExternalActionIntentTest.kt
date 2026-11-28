@@ -58,6 +58,23 @@ class ExternalActionIntentTest {
     }
 
     @Test
+    fun saveNumberOpensAnExplicitContactEditor_withoutOverwritingANameOrLaunchingACall() {
+        val context = CapturingContext()
+        assertTrue(ContactActions.saveNumber(context, "+१ (५५५) १२३-०००१").isSuccess)
+        val intent = context.launched.single()
+        assertEquals(Intent.ACTION_INSERT_OR_EDIT, intent.action)
+        assertEquals(ContactsContract.Contacts.CONTENT_ITEM_TYPE, intent.type)
+        assertEquals("+15551230001", intent.getStringExtra(ContactsContract.Intents.Insert.PHONE))
+        assertNull(intent.getStringExtra(ContactsContract.Intents.Insert.NAME))
+        assertNull(intent.data)
+        assertNull(intent.component)
+        assertEquals(setOf(ContactsContract.Intents.Insert.PHONE, "finishActivityOnSaveCompleted"), intent.extras!!.keySet())
+        assertTrue(ContactActions.saveNumber(context, "123,456").isFailure)
+        assertTrue(ContactActions.saveNumber(context, "tel:+15551230001").isFailure)
+        assertEquals(1, context.launched.size)
+    }
+
+    @Test
     fun contactEditorTargetsTheSelectedLookupOrId_withoutWritingContactData() {
         val contact = ContactEntry(900000001L, "Synthetic contact", "+15551230001", null, "synthetic_lookup_key")
         val fixtures = listOf(

@@ -7,7 +7,8 @@ from unittest import mock
 import xml.etree.ElementTree as ET
 
 from emulator_smoke import (CheckFailure, Harness, OUTGOING_NUMBER, PACKAGE, TELEPHONY_SERVICE,
-                            matches_test_handle, parse_live_calls, visible_exact_number, incoming_slider)
+                            matches_test_handle, parse_live_calls, visible_exact_number, incoming_slider,
+                            labelled_text_field)
 
 
 # Actual CallsManager.mCalls line from API 37 run 46017194627. The same call is
@@ -198,6 +199,57 @@ class OutgoingFixtureBoundaryTest(unittest.TestCase):
                     self.assertEqual(shell.call_args_list[0], mock.call("getprop", "ro.kernel.qemu"))
                     self.assertTrue(all(call.args[:2] in (("getprop", "ro.kernel.qemu"), ("am", "get-current-user"))
                                         for call in shell.call_args_list))
+
+
+class SpeedDialFixtureBoundaryTest(unittest.TestCase):
+    def test_physical_speed_dial_rechecks_disposable_emulator_before_ui_input(self):
+        with TemporaryDirectory() as temporary:
+            cases = (("physical-device", True, ()), ("emulator-5554", False, ()),
+                     ("emulator-5554", True, ("0",)), ("emulator-5554", True, ("1", "10")))
+            for serial, guarded, replies in cases:
+                with self.subTest(serial=serial, guarded=guarded, replies=replies):
+                    harness = Harness(serial, Path(temporary), "adb")
+                    harness.guard_passed = guarded
+                    with mock.patch.object(harness, "shell", side_effect=replies), \
+                            mock.patch.object(harness, "tap_main") as tap, \
+                            mock.patch.object(harness, "live_calls") as calls, self.assertRaises(CheckFailure):
+                        harness.run_speed_dial_call_case()
+                    tap.assert_not_called()
+                    calls.assert_not_called()
+
+    def test_labelled_field_excludes_other_apps_and_rejects_ambiguous_targets(self):
+        tree = ET.Element("hierarchy")
+        def field(label, package=PACKAGE):
+            node = ET.SubElement(tree, "node", {"package": package, "class": "android.widget.EditText",
+                "enabled": "true", "bounds": "[20,60][400,120]", "text": ""})
+            ET.SubElement(node, "node", {"package": package, "text": label})
+            return node
+        field("Name (optional)")
+        field("Phone number", "com.android.inputmethod.latin")
+        expected = field("Phone number")
+        self.assertIs(labelled_text_field(tree, "Phone number"), expected)
+        field("Phone number")
+        with self.assertRaises(CheckFailure):
+            labelled_text_field(tree, "Phone number")
+        with self.assertRaises(CheckFailure):
+            labelled_text_field(tree, "Missing field")
+
+    def test_fixture_cleanup_never_removes_an_unrelated_assignment(self):
+        with TemporaryDirectory() as temporary:
+            harness = Harness("emulator-5554", Path(temporary), "adb")
+            harness.speed_dial_fixture_owned = True
+            tree = ET.Element("hierarchy")
+            name = ET.Element("node", {"text": "Someone else"})
+            phone = ET.Element("node", {"text": "15551239999"})
+            with mock.patch.object(harness, "require_outgoing_emulator"), \
+                    mock.patch.object(harness, "is_resumed", return_value=True), \
+                    mock.patch.object(harness, "dump_ui", return_value=(tree, "<hierarchy/>")), \
+                    mock.patch.object(harness, "empty_main_keypad"), \
+                    mock.patch.object(harness, "speed_dial_editor", return_value=(tree, "", name, phone)), \
+                    mock.patch.object(harness, "tap_main") as tap, self.assertRaises(CheckFailure):
+                harness.remove_speed_dial_fixture()
+            self.assertNotIn(mock.call("Remove", scroll=True), tap.call_args_list)
+            self.assertTrue(harness.speed_dial_fixture_owned)
 
 
 if __name__ == "__main__":

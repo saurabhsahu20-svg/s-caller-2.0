@@ -40,12 +40,14 @@ fun SettingsScreen(
     onIncomingChannel: () -> Unit,
     onAppSettings: () -> Unit,
     onSimNetwork: () -> Unit,
-    onCallingSettings: () -> Unit,
     onHistoryChanges: () -> Unit,
     accounts: List<DialerAccount> = emptyList(),
     phoneStatePermission: Boolean = false,
     onPhoneStatePermission: () -> Unit = {},
     onChooseCallingSim: () -> Unit = {},
+    onManageSpeedDial: () -> Unit = {},
+    speedDialCount: Int = 0,
+    onCarrierSettings: () -> Unit = {},
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
@@ -98,7 +100,17 @@ fun SettingsScreen(
             enabled = (audio.textToSpeechEngineAvailable && access.contacts) || settings.announceSavedName,
         )
 
-        SectionLabel("KEYPAD")
+        SectionLabel("DIALPAD")
+        SettingRow(
+            Symbol.STAR, "Speed dial",
+            "${speedDialCount.coerceIn(0, 8)} of 8 shortcuts · Hold 2–9 on an empty keypad.",
+            null, onManageSpeedDial,
+        )
+        ToggleSetting(
+            Symbol.KEYPAD, "Haptic feedback",
+            "Light feedback on the number keys. Follows your phone's touch-vibration setting.",
+            settings.keypadHaptics, { preferences.keypadHaptics = it },
+        )
         Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -124,20 +136,7 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        SettingRow(Symbol.GROUP, "Call waiting & carrier settings", "Manage call waiting in your phone's calling settings", null, onCallingSettings)
-
-        SectionLabel("CALL RECORDING")
-        Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Call recording", style = MaterialTheme.typography.titleMedium)
-                Text("SIM call recording isn't available in S Caller.", style = MaterialTheme.typography.bodyLarge)
-                Text("Your phone's built-in Phone app may offer recording on supported devices and networks. Recording controls and announcements are managed by that app. S Caller cannot turn off its beep or announcement.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("This opens general phone call settings. A recording option may not be available on your phone.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedButton(onClick = onCallingSettings, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Phone call settings") }
-            }
-        }
+        SettingRow(Symbol.GROUP, "Call waiting & carrier settings", "Manage call waiting in your phone's calling settings", null, onCarrierSettings)
 
         SectionLabel("CALLING ACCESS")
         SettingRow(Symbol.PHONE, "Default phone app", "Receives and controls your calls", access.defaultPhone, onRole)
@@ -158,8 +157,8 @@ fun SettingsScreen(
                 CapabilityRow("Acoustic echo cancellation", audio.acousticEchoCancelerAvailable)
                 CapabilityRow("Automatic gain control", audio.automaticGainControlAvailable)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Text("Available to compatible recording or VoIP apps. S Caller does not change SIM-call audio processing.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Cellular voice processing is controlled by Android, phone hardware and your carrier. This check does not open the microphone or record audio.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Available to compatible VoIP apps. S Caller does not change SIM-call audio processing.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Cellular voice processing is controlled by Android, phone hardware and your carrier. This check does not open the microphone.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Use Audio during a call to choose an available output.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
             }
         }

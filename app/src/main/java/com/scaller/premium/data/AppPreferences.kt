@@ -11,6 +11,7 @@ data class AppSettings(
     val keypadHand: String,
     val favoriteContactIds: Set<Long>,
     val callingSim: CallingSimPreference = CallingSimPreference(),
+    val keypadHaptics: Boolean = true,
 )
 
 /** Local options shared by the UI and the system-bound in-call service. */
@@ -36,6 +37,10 @@ class AppPreferences(context: Context) {
     var keypadHand: String
         get() = preferences.getString("keypad_hand", "off").takeIf { it in HANDS } ?: "off"
         set(value) { require(value in HANDS); preferences.edit().putString("keypad_hand", value).apply() }
+
+    var keypadHaptics: Boolean
+        get() = preferences.getBoolean(KEYPAD_HAPTICS, true)
+        set(value) { preferences.edit().putBoolean(KEYPAD_HAPTICS, value).apply() }
 
     var callingSim: CallingSimPreference
         get() {
@@ -74,7 +79,7 @@ class AppPreferences(context: Context) {
         preferences.edit().putStringSet("favorite_contact_ids", next.map(Long::toString).toSet()).apply()
     }
 
-    fun snapshot() = AppSettings(appearance, swipeEnabled, flipToSilence, announceSavedName, keypadHand, favoriteContactIds, callingSim)
+    fun snapshot() = AppSettings(appearance, swipeEnabled, flipToSilence, announceSavedName, keypadHand, favoriteContactIds, callingSim, keypadHaptics)
 
     /** The returned handle keeps the listener alive and must be closed with its owner's lifecycle. */
     fun observe(listener: () -> Unit): AutoCloseable {
@@ -83,8 +88,9 @@ class AppPreferences(context: Context) {
         return AutoCloseable { preferences.unregisterOnSharedPreferenceChangeListener(observer) }
     }
 
-    private companion object {
-        val APPEARANCES = setOf("dark", "light", "system", "emerald")
-        val HANDS = setOf("off", "left", "right")
+    companion object {
+        const val KEYPAD_HAPTICS = "keypad_haptics"
+        private val APPEARANCES = setOf("dark", "light", "system", "emerald")
+        private val HANDS = setOf("off", "left", "right")
     }
 }

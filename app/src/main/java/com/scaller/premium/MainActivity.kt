@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.CallLog
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -132,6 +133,14 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     var phoneStateAllowed by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) }
     var refresh by remember { mutableIntStateOf(0) }
     var digits by rememberSaveable { mutableStateOf("") }
+    val speedDialPreferences = remember { SpeedDialPreferences(context) }
+    var speedDialAssignments by remember { mutableStateOf(speedDialPreferences.load()) }
+    var speedDialVisible by rememberSaveable { mutableStateOf(false) }
+    var speedDialInitialSlot by rememberSaveable { mutableStateOf<Int?>(null) }
+    DisposableEffect(preferences, speedDialPreferences) {
+        val observer = preferences.observe { speedDialAssignments = speedDialPreferences.load() }
+        onDispose { observer.close() }
+    }
     var search by rememberSaveable { mutableStateOf("") }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var contacts by remember { mutableStateOf<List<ContactEntry>>(emptyList()) }
@@ -353,6 +362,45 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         digits = number
         destination = Destination.KEYPAD
     }
+    fun manageSpeedDial(slot: Int? = null) {
+        invalidateOutgoingRequest()
+        clearEditorFocus()
+        accountPickerVisible = false
+        speedDialAssignments = speedDialPreferences.load()
+        speedDialInitialSlot = slot
+        speedDialVisible = true
+    }
+    fun useSpeedDial(slot: Int) {
+        if (slot !in 2..9 || digits.isNotEmpty()) return
+        val shown = speedDialAssignments[slot]
+        val current = speedDialPreferences.load()[slot]
+        if (shown == null || current == null || current != shown) {
+            manageSpeedDial(slot)
+            if (shown != null) message("This speed dial changed. Review its number before calling.")
+            return
+        }
+        digits = current.number
+        requestCall(current.number)
+    }
+    fun pasteNumber() {
+        invalidateOutgoingRequest()
+        val result = runCatching {
+            val clipboard = checkNotNull(context.getSystemService(ClipboardManager::class.java))
+            // Read only after the user's Paste action; do not coerce an arbitrary content URI.
+            val clip = requireNotNull(clipboard.primaryClip) { "Copy a phone number first." }
+            require(clip.itemCount == 1) { "Copy a single phone number first." }
+            val text = requireNotNull(clip.getItemAt(0).text) { "The clipboard does not contain a phone number." }
+            clipboardNumberDraft(text.toString())
+        }
+        result.onSuccess { editNumber(it) }.onFailure {
+            message(it.message ?: "The number could not be pasted. Copy one phone number and try again.")
+        }
+    }
+    fun saveDialedNumber() {
+        invalidateOutgoingRequest()
+        clearEditorFocus()
+        ContactActions.saveNumber(context, digits).onFailure { message(it.message ?: "The contact editor could not open.") }
+    }
     fun openSearch() {
         invalidateOutgoingRequest()
         selectionMode = false
@@ -451,6 +499,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         if (requestSequence > 0) {
             invalidateOutgoingRequest()
             accountPickerVisible = false
+            speedDialVisible = false
             searchOpen = false
             search = ""
         }
@@ -558,6 +607,21 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         },
         confirmButton = { TextButton(onClick = ::confirmDelete, enabled = !deletingHistory && !loading && dataError == null) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = ::cancelDelete, enabled = !deletingHistory) { Text("Cancel") } },
+    )
+
+    if (speedDialVisible) SpeedDialSettingsSheet(
+        assignments = speedDialAssignments,
+        contacts = if (access.contacts) contacts else emptyList(),
+        contactsAllowed = access.contacts,
+        onAllowContacts = { permissionRequest.launch(arrayOf(Manifest.permission.READ_CONTACTS)) },
+        onSave = { slot, entry ->
+            invalidateOutgoingRequest()
+            runCatching { speedDialPreferences.set(slot, entry) }
+                .onSuccess { speedDialAssignments = speedDialPreferences.load() }
+                .onFailure { message(it.message ?: "This speed dial could not be saved.") }
+        },
+        onDismiss = { speedDialVisible = false; speedDialInitialSlot = null },
+        initialSlot = speedDialInitialSlot,
     )
 
     if (accountPickerVisible) CallingSimPreferenceSheet(
@@ -704,6 +768,10 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                 Destination.KEYPAD -> {
                     val matches = remember(contacts, digits, access.contacts) { if (access.contacts) dialerContactMatches(contacts, digits) else emptyList() }
                     val accountLabel = callingSimSummary(settings.callingSim, accounts, phoneStateAllowed)
+                    val lastOutgoing = remember(recents, access.history) {
+                        if (access.history) recents.asSequence().filter { it.type == CallLog.Calls.OUTGOING_TYPE && it.numberPresentation == android.telecom.TelecomManager.PRESENTATION_ALLOWED && keypadCallReady(it.number) }
+                            .maxByOrNull { it.timestamp } else null
+                    }
                     DialerKeypad(digits, { invalidateOutgoingRequest(); digits = it }, { requestCall(digits) }, settings.keypadHand,
                         matches = matches, onPickMatch = { invalidateOutgoingRequest(); digits = it.number }, contactsAllowed = access.contacts,
                         onAllowContacts = { permissionRequest.launch(arrayOf(Manifest.permission.READ_CONTACTS)) },
@@ -712,6 +780,15 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                         onWhatsApp = { openSocial(SocialApp.WHATSAPP, digits) },
                         onTelegram = { openSocial(SocialApp.TELEGRAM, digits) },
                         onCallMatch = { digits = it.number; requestCall(it.number) }, onSearchContacts = ::openSearch,
+                        speedDialAssignments = speedDialAssignments, onSpeedDial = ::useSpeedDial,
+                        onManageSpeedDial = { manageSpeedDial() },
+                        onPasteNumber = ::pasteNumber, onSaveNumber = ::saveDialedNumber,
+                        onRedial = {
+                            invalidateOutgoingRequest()
+                            if (DeviceAccess.read(context).history && lastOutgoing != null) editNumber(lastOutgoing.number)
+                            else message("Allow call history to use your last outgoing number.")
+                        },
+                        redialAvailable = lastOutgoing != null, keypadHaptics = settings.keypadHaptics,
                     )
                 }
                 Destination.SETTINGS -> SettingsScreen(access, settings, preferences, audioCapabilities,
@@ -724,12 +801,13 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                     onIncomingChannel = { openSettings(incomingChannelSettings(context)) },
                     onAppSettings = { openSettings(applicationSettings(context)) },
                     onSimNetwork = { openSimNetworkSettings(context).onFailure { message(it.message ?: "SIM settings could not be opened.") } },
-                    onCallingSettings = { openCallingSettings(context).onFailure { message(it.message ?: "Open your phone's call settings.") } },
+                    onCarrierSettings = { openCallingSettings(context).onFailure { message(it.message ?: "Open your phone's call settings.") } },
                     onHistoryChanges = ::allowHistoryChanges,
                     accounts = accounts,
                     phoneStatePermission = phoneStateAllowed,
                     onPhoneStatePermission = { permissionRequest.launch(arrayOf(Manifest.permission.READ_PHONE_STATE)) },
                     onChooseCallingSim = ::chooseAccount,
+                    onManageSpeedDial = { manageSpeedDial() }, speedDialCount = speedDialAssignments.size,
                 )
                 else -> {
                     val contactsPage = destination != Destination.RECENTS

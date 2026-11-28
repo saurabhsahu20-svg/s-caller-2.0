@@ -32,6 +32,8 @@ MAIN = PACKAGE + "/com.scaller.premium.MainActivity"
 CALL = PACKAGE + "/com.scaller.premium.CallActivity"
 NUMBERS = ("15551230001", "15551230002", "15551230003", "15551230004")
 OUTGOING_NUMBER = "15551230005"
+SPEED_DIAL_NUMBER = "15551230006"
+SPEED_DIAL_NAME = "SpeedDialFixture"
 TEST_PIN = "246810"
 REMOTE_XML = "/sdcard/scaller-smoke-window.xml"
 TELEPHONY_SERVICE = "com.android.phone/com.android.services.telephony.TelephonyConnectionService"
@@ -279,6 +281,18 @@ def visible_exact_number(tree: ET.Element, number: str) -> bool:
     return False
 
 
+def labelled_text_field(tree: ET.Element, label: str) -> ET.Element:
+    """Resolve one app field by its actual label, never an arbitrary text box."""
+    fields = [node for node in tree.iter("node") if node.get("package") == PACKAGE
+              and node.get("class") == "android.widget.EditText" and node.get("enabled") == "true"
+              and bounds(node) and (node.get("hint") == label or any(
+                  child.get("package") == PACKAGE and child.get("text") == label
+                  for child in node.iter("node") if child is not node))]
+    if len(fields) != 1:
+        raise CheckFailure(f"No unique visible app text field labelled {label!r}", "automation")
+    return fields[0]
+
+
 def bounds(node: ET.Element) -> tuple[int, int, int, int] | None:
     match = re.fullmatch(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", node.get("bounds", ""))
     if not match:
@@ -336,6 +350,7 @@ class Harness:
         self.guard_passed = False
         self.pin_set = False
         self.pin_verified = False
+        self.speed_dial_fixture_owned = False
         self.call_ids = {}
         self.call_transitions = []
         self.remote_calls = {}
@@ -676,17 +691,26 @@ class Harness:
             time.sleep(0.5)
         raise CheckFailure(f"No visible enabled clickable '{label}' control in the call screen")
 
-    def tap_main(self, label: str):
+    def tap_main(self, label: str, *, scroll: bool = False):
         """Use a fresh main-screen control; never type through a shell call intent."""
         if not self.is_resumed(MAIN):
             raise CheckFailure(f"Main screen lost visibility before tapping {label}")
-        tree, xml = self.expect("fresh main hierarchy", self.dump_ui, category="automation")
-        target = control(tree, label)
-        if target is None:
-            raise CheckFailure(f"No visible enabled '{label}' control on the main screen")
-        rect = bounds(target)
-        self.output.joinpath(f"{self.stage}-before-{label.strip().lower().replace(' ', '-')}.xml").write_text(xml)
-        self.shell("input", "tap", str((rect[0] + rect[2]) // 2), str((rect[1] + rect[3]) // 2))
+        for attempt in range(4 if scroll else 1):
+            tree, xml = self.expect("fresh main hierarchy", self.dump_ui, category="automation")
+            target = control(tree, label)
+            if target is not None:
+                rect = bounds(target)
+                self.output.joinpath(f"{self.stage}-before-{label.strip().lower().replace(' ', '-')}.xml").write_text(xml)
+                self.shell("input", "tap", str((rect[0] + rect[2]) // 2), str((rect[1] + rect[3]) // 2))
+                return
+            scrolls = [bounds(node) for node in tree.iter("node") if node.get("package") == PACKAGE
+                       and node.get("scrollable") == "true" and bounds(node)]
+            if not scroll or not scrolls or attempt == 3:
+                break
+            left, top, right, bottom = max(scrolls, key=lambda r: (r[2]-r[0])*(r[3]-r[1]))
+            x = (left + right) // 2
+            self.shell("input", "swipe", str(x), str(top + (bottom-top)*4//5), str(x), str(top + (bottom-top)//3), "300")
+        raise CheckFailure(f"No visible enabled '{label}' control on the main screen")
 
     def checkpoint(self, name: str, xml: str | None = None):
         if not self.guard_passed:
@@ -776,6 +800,7 @@ class Harness:
         # Exercise real outgoing placement while the freshly prepared emulator is
         # unlocked. Existing secure-keyguard scenarios below keep their own gates.
         self.run_outgoing_call_case()
+        self.run_speed_dial_call_case()
         self.stage = "preflight"
         result = self.shell("locksettings", "set-pin", "--user", "0", TEST_PIN)
         if "Pin set" not in result:
@@ -792,12 +817,15 @@ class Harness:
         self.pin_verified = True
         self.observe("credential_verification", {"user_id": 0, "verified": True, "method": "locksettings verify with nonempty test PIN during setup"})
 
-    def run_outgoing_call_case(self):
+    def require_outgoing_emulator(self):
         if not self.guard_passed or self.serial != "emulator-5554":
             raise CheckFailure("Outgoing fixture requires the guarded disposable emulator", "environment")
         if (self.shell("getprop", "ro.kernel.qemu").strip() != "1"
                 or self.shell("am", "get-current-user").strip() != "0"):
             raise CheckFailure("Outgoing fixture is restricted to emulator owner user 0", "environment")
+
+    def run_outgoing_call_case(self):
+        self.require_outgoing_emulator()
         self.stage = "outgoing-keypad"
         self.expect("empty Telecom call list before keypad dialing", lambda: not self.live_calls(), category="environment")
         self.observe("outgoing_fixture", {
@@ -821,7 +849,12 @@ class Harness:
         if self.live_calls():
             raise CheckFailure("Number entry created a call before the green Call button was tapped")
         self.tap_main("Call")
+        self.verify_outgoing_call(OUTGOING_NUMBER, "Keypad Call", "outgoing", "01b-outgoing-call", "01c-outgoing-ended")
+        self.passed("keypad_call_places_exact_outgoing_virtual_call_and_ends_it")
 
+    def verify_outgoing_call(self, number: str, entry: str, prefix: str, live_checkpoint: str, ended_checkpoint: str):
+        if number not in (OUTGOING_NUMBER, SPEED_DIAL_NUMBER):
+            raise CheckFailure("Refusing an unapproved outgoing fixture number", "automation")
         first_call_id = None
         changed_call_id = False
         def fresh_outgoing_call():
@@ -831,41 +864,136 @@ class Harness:
                 return None
             if len(calls) != 1:
                 changed_call_id = True
-                raise CheckFailure("Keypad Call created an unexpected number of Telecom calls")
+                raise CheckFailure(f"{entry} created an unexpected number of Telecom calls")
             call = next(iter(calls.values()))
             if first_call_id is None:
                 first_call_id = call["id"]
             if call["id"] != first_call_id:
                 changed_call_id = True
             if changed_call_id:
-                raise CheckFailure("The first keypad Telecom call was replaced or accompanied by another call")
+                raise CheckFailure(f"The first {entry} Telecom call was replaced or accompanied by another call")
             if call["id"] in self.call_ids.values():
-                raise CheckFailure("Keypad Call did not create a fresh Telecom call ID")
+                raise CheckFailure(f"{entry} did not create a fresh Telecom call ID")
             if call["state"] not in ("DIALING", "ACTIVE"):
                 return None
-            self.validate_call_identity(call, OUTGOING_NUMBER)
+            self.validate_call_identity(call, number)
             return call
 
-        call = self.expect("keypad Call creating a fresh cellular DIALING or ACTIVE call", fresh_outgoing_call)
-        self.call_ids[OUTGOING_NUMBER] = call["id"]
-        self.record_call_state(OUTGOING_NUMBER, call["state"])
-        self.output.joinpath("outgoing-live-telecom.txt").write_text(self.output.joinpath("last-telecom.txt").read_text())
+        call = self.expect(f"{entry} creating a fresh cellular DIALING or ACTIVE call", fresh_outgoing_call)
+        self.call_ids[number] = call["id"]
+        self.record_call_state(number, call["state"])
+        self.output.joinpath(f"{prefix}-live-telecom.txt").write_text(self.output.joinpath("last-telecom.txt").read_text())
         tree, xml = self.wait_controls("End call")
-        if not visible_exact_number(tree, OUTGOING_NUMBER):
+        if not visible_exact_number(tree, number):
             raise CheckFailure("The real outgoing CallActivity did not show the exact dialed number")
-        if self.call_state(OUTGOING_NUMBER) not in ("DIALING", "ACTIVE"):
+        if self.call_state(number) not in ("DIALING", "ACTIVE"):
             raise CheckFailure("Outgoing Telecom call was no longer dialing/active when its number was verified")
-        self.observe("outgoing_call", {"call_id": call["id"], "number": OUTGOING_NUMBER,
+        self.observe(f"{prefix}_call", {"call_id": call["id"], "number": number,
                      "first_observed_state": call["state"], "full_number_verified_on_call_screen": True})
         # Console list is diagnostic only: some modern modem versions retain a
         # legacy console list implementation. It cannot substitute for Telecom.
-        self.output.joinpath("outgoing-modem-list.txt").write_text(self.emu("gsm", "list", check=False))
-        self.checkpoint("01b-outgoing-call", xml)
+        self.output.joinpath(f"{prefix}-modem-list.txt").write_text(self.emu("gsm", "list", check=False))
+        self.checkpoint(live_checkpoint, xml)
         self.tap("End call")
-        self.expect("End call removing the exact outgoing Telecom call", lambda: self.call_state(OUTGOING_NUMBER) == "REMOVED")
+        self.expect("End call removing the exact outgoing Telecom call", lambda: self.call_state(number) == "REMOVED")
         self.expect("outgoing call screen closing", lambda: not self.is_resumed(CALL))
-        self.checkpoint("01c-outgoing-ended")
-        self.passed("keypad_call_places_exact_outgoing_virtual_call_and_ends_it")
+        self.checkpoint(ended_checkpoint)
+
+    def empty_main_keypad(self):
+        self.expect("main activity after outgoing call", lambda: self.is_resumed(MAIN))
+        self.tap_main("Keypad")
+        tree, _ = self.expect("main keypad hierarchy", self.dump_ui, category="automation")
+        if control(tree, "Clear number") is not None:
+            self.tap_main("Clear number")
+        tree, xml = self.expect("empty keypad hierarchy", self.dump_ui, category="automation")
+        if labelled_text_field(tree, "Phone number").get("text", "").strip() not in ("", "Enter a number"):
+            raise CheckFailure("Speed dial requires an independently verified empty keypad")
+        return tree, xml
+
+    def speed_dial_editor(self):
+        tree, xml = self.expect("speed dial editor hierarchy", self.dump_ui, category="automation")
+        if not any(node.get("package") == PACKAGE and node.get("text") == "Speed dial 2" for node in tree.iter("node")):
+            raise CheckFailure("The app did not open the selected speed dial key 2")
+        name = labelled_text_field(tree, "Name (optional)")
+        phone = labelled_text_field(tree, "Phone number")
+        return tree, xml, name, phone
+
+    def remove_speed_dial_fixture(self):
+        if not self.speed_dial_fixture_owned:
+            return
+        self.require_outgoing_emulator()
+        if not self.is_resumed(MAIN):
+            self.shell("am", "start", "-W", "-n", MAIN)
+        tree, _ = self.expect("fixture cleanup hierarchy", self.dump_ui, category="automation")
+        if control(tree, "Close speed dial") is not None:
+            self.tap_main("Close speed dial")
+        self.empty_main_keypad()
+        self.tap_main("Manage speed dial")
+        self.tap_main("Speed dial key 2")
+        tree, _, name, phone = self.speed_dial_editor()
+        if not name.get("text", "") and not phone.get("text", "") and control(tree, "Remove") is None:
+            self.speed_dial_fixture_owned = False
+            return
+        if name.get("text") != SPEED_DIAL_NAME or phone.get("text") != SPEED_DIAL_NUMBER:
+            raise CheckFailure("Refusing to remove a speed dial assignment that is not this test's fixture", "environment")
+        self.tap_main("Remove", scroll=True)
+        self.tap_main("Speed dial key 2")
+        tree, xml, name, phone = self.speed_dial_editor()
+        if name.get("text", "") or phone.get("text", "") or control(tree, "Remove") is not None:
+            raise CheckFailure("Removing the speed dial fixture did not clear key 2")
+        self.output.joinpath("speed-dial-slot-removed.xml").write_text(xml)
+        self.speed_dial_fixture_owned = False
+        self.tap_main("Close speed dial")
+
+    def run_speed_dial_call_case(self):
+        self.require_outgoing_emulator()
+        self.stage = "outgoing-speed-dial"
+        if self.live_calls():
+            raise CheckFailure("Speed dial fixture requires an empty current Telecom call list", "environment")
+        self.empty_main_keypad()
+        self.tap_main("Manage speed dial")
+        self.tap_main("Speed dial key 2")
+        tree, xml, name, phone = self.speed_dial_editor()
+        if name.get("text", "") or phone.get("text", "") or control(tree, "Remove") is not None:
+            raise CheckFailure("Refusing to overwrite a preexisting speed dial key 2 assignment", "environment")
+        for label, value in (("Name (optional)", SPEED_DIAL_NAME), ("Phone number", SPEED_DIAL_NUMBER)):
+            tree, _ = self.expect("speed dial field hierarchy", self.dump_ui, category="automation")
+            rect = bounds(labelled_text_field(tree, label))
+            self.shell("input", "tap", str((rect[0]+rect[2])//2), str((rect[1]+rect[3])//2))
+            self.shell("input", "text", value)
+            if self.live_calls():
+                raise CheckFailure("Editing a speed dial assignment unexpectedly created a call")
+        tree, xml, name, phone = self.speed_dial_editor()
+        if name.get("text") != SPEED_DIAL_NAME or phone.get("text") != SPEED_DIAL_NUMBER:
+            raise CheckFailure("Speed dial editor did not retain the exact synthetic assignment")
+        self.speed_dial_fixture_owned = True
+        self.tap_main("Save", scroll=True)
+        if self.live_calls():
+            raise CheckFailure("Saving a speed dial assignment unexpectedly created a call")
+        self.tap_main("Speed dial key 2")
+        tree, xml, name, phone = self.speed_dial_editor()
+        if name.get("text") != SPEED_DIAL_NAME or phone.get("text") != SPEED_DIAL_NUMBER:
+            raise CheckFailure("Speed dial key 2 did not persist the exact synthetic assignment")
+        self.checkpoint("01d-speed-dial-assigned", xml)
+        self.tap_main("Close speed dial")
+        tree, xml = self.empty_main_keypad()
+        key = control(tree, "2 ABC")
+        if key is None or key.get("long-clickable") != "true":
+            raise CheckFailure("Keypad key 2 did not expose its physical long-press target")
+        if self.live_calls():
+            raise CheckFailure("Assigning speed dial created a call before the physical long press")
+        rect = bounds(key)
+        x, y = (rect[0]+rect[2])//2, (rect[1]+rect[3])//2
+        self.observe("speed_dial_fixture", {"slot": 2, "number": SPEED_DIAL_NUMBER,
+                     "assignment": "actual manager UI; no call during edit/Save", "keypad_empty": True,
+                     "key_bounds": list(rect), "long_press_ms": 1000, "injection": "none"})
+        self.output.joinpath("speed-dial-before-long-press.xml").write_text(xml)
+        self.shell("input", "swipe", str(x), str(y), str(x), str(y), "1000")
+        self.verify_outgoing_call(SPEED_DIAL_NUMBER, "Speed dial long press", "speed-dial", "01e-speed-dial-call", "01f-speed-dial-ended")
+        self.remove_speed_dial_fixture()
+        if self.live_calls():
+            raise CheckFailure("Speed dial fixture cleanup unexpectedly created or left a call")
+        self.passed("speed_dial_long_press_places_exact_outgoing_virtual_call_and_ends_it")
 
     def sleep_locked(self, name: str):
         self.shell("input", "keyevent", "KEYCODE_SLEEP")
@@ -1097,11 +1225,16 @@ class Harness:
                     session.cleanup()
                 except CheckFailure as error:
                     cleanup_errors.append(str(error))
-            for number in (*NUMBERS, OUTGOING_NUMBER):
+            for number in (*NUMBERS, OUTGOING_NUMBER, SPEED_DIAL_NUMBER):
                 if number in self.remote_calls:
                     continue
                 try:
                     self.emu("gsm", "cancel", number, check=False)
+                except CheckFailure as error:
+                    cleanup_errors.append(str(error))
+            if self.speed_dial_fixture_owned:
+                try:
+                    self.remove_speed_dial_fixture()
                 except CheckFailure as error:
                     cleanup_errors.append(str(error))
             if self.pin_set:

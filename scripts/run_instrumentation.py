@@ -19,7 +19,7 @@ SERIAL = "emulator-5554"
 PACKAGE = "com.scaller.premium.preview"
 RUNNER = "com.scaller.premium.preview.test/androidx.test.runner.AndroidJUnitRunner"
 PREVIEWS = (
-    "feature-app-icon.png",
+    "feature-app-icon.png", "feature-speed-dial.png", "feature-keypad-number-actions.png", "feature-keypad-speed-dial.png",
     "feature-contact-card.png", "feature-main-favorites.png", "feature-settings.png",
     "feature-keypad-left.png", "feature-keypad-right.png",
     "feature-keypad-stable-matches.png", "feature-keypad-compact.png",
