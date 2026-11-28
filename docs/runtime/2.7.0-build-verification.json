@@ -1,0 +1,126 @@
+{
+  "source_commit": "10b3aa1c3305838d64a53175564d4a432c08c2b5",
+  "workflow_run": 46166301291,
+  "workflow_conclusion": "success",
+  "jobs": [
+    {
+      "id": 141044479485,
+      "name": "Compile, test, lint and package",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141044782049,
+      "name": "Android 17 feature and incoming call tests",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 141044782116,
+      "name": "Android 8 minimum-version feature tests",
+      "status": "completed",
+      "conclusion": "success"
+    }
+  ],
+  "unit_test_summary": {
+    "tests": 137,
+    "failures": 0,
+    "skipped": 0
+  },
+  "focused_unit_summaries": {
+    "com.scaller.premium.data.SpeedDialEntryTest": {
+      "tests": 6,
+      "failures": 0,
+      "skipped": 0
+    },
+    "com.scaller.premium.data.NumberActionsTest": {
+      "tests": 4,
+      "failures": 0,
+      "skipped": 0
+    },
+    "com.scaller.premium.telecom.OutgoingDispatchGuardTest": {
+      "tests": 10,
+      "failures": 0,
+      "skipped": 0
+    }
+  },
+  "lint_issues": {
+    "Fatal": 0,
+    "Error": 0,
+    "Warning": 26
+  },
+  "android_feature_tests": {
+    "26": 74,
+    "37": 74
+  },
+  "runtime_summary": {
+    "tests": 14,
+    "passed": 14,
+    "failed": 0,
+    "not_exercised": 0,
+    "cleanup_errors": []
+  },
+  "python_parser_transport_tests": 25,
+  "apk_identity": {
+    "ci_sha256": "b25abf9587411e87ac3a351a549b6560b5654a0a8273c371fdb4ba836e6f4503",
+    "filename": "S-Caller-Premium-2.7.0-preview.apk",
+    "size_bytes": 11525824,
+    "sha256": "aa080a6d1813eea231fbfbf170587ebe67e5a415258c1671e354c4e7b08902ba",
+    "certificate_sha256": "bb734212d7dc70253bc443a460969797cd987938287fbb14ada19d5f2471a92f",
+    "signature_schemes": [
+      "v2",
+      "v3"
+    ],
+    "package": "com.scaller.premium.preview",
+    "version_name": "2.7.0-preview",
+    "version_code": 20700,
+    "min_sdk": 26,
+    "target_sdk": 37,
+    "byte_identical_non_meta_inf_entries": 70,
+    "icon_packaged_entry": "res/drawable-nodpi-v4/s_caller_icon_foreground.jpg",
+    "icon_sha256": "df423e57ca45dbe9cae3e1c7921405634e1bc2350f6dd2553c6d87ad7726d0b1",
+    "icon_matches_original_upload_bytes": true
+  },
+  "artifacts": {
+    "S-Caller-Premium-APK": {
+      "id": 15271224934,
+      "zip_sha256": "b968e8feac236b9f29d77bbf044bc0d516d684d629e48040a0d6c212071599ec"
+    },
+    "verification-reports": {
+      "id": 15271204874,
+      "zip_sha256": "c6978daa6d73e5a7a318a14130ea0a905d4362810eb9dcb1d5dfd22043dd78e7"
+    },
+    "Android-8-compatibility-evidence": {
+      "id": 15272330838,
+      "zip_sha256": "0ec7370f1557c4af72024ec06d470f3387ad9a9ed7290047d5e89683b103acda"
+    },
+    "Android-17-call-smoke-evidence": {
+      "id": 15271104507,
+      "zip_sha256": "6d1fba894fc6c70656c6702b9b91f20cbb3bf26daf1c7d8b2a5932fdcf05c037"
+    }
+  },
+  "scope": "Unavailable recording section removed; persistent exact-number speed dial, explicit clipboard and contact editor actions, last outgoing draft refill, keypad haptics, stable polished layout, retained incoming slider and SIM choice; UI-driven speed-dial and existing call flows on virtual modem.",
+  "prior_failed_runs": [
+    {
+      "run": 46164475747,
+      "source_commit": "4f2fa7b94eaae7ff8dc0b7f6a2874d9d0b18901f",
+      "reason": "API 26 ran 74 tests: 72 passed and two failed because menu labels matched both the open dialog and the underlying keypad. Selectors were scoped to the dialog/slot; no application code changed.",
+      "api26_passed_status_records": 72,
+      "api26_tests_run": 74
+    },
+    {
+      "run": 46165271961,
+      "source_commit": "3c091f35dcf20cf95d68f056113d68e7afba1e23",
+      "reason": "Both Android feature suites passed 74 tests. The new runtime test attempted to click the already selected, nonclickable Keypad tab. Screenshots and hierarchy showed the complete keypad. The test now recognizes the selected keypad; no application code changed.",
+      "api26_tests_passed": 74,
+      "api37_tests_passed": 74,
+      "runtime_passed_before_failure": 2,
+      "cleanup_errors": []
+    }
+  ],
+  "limitations": [
+    "No physical Motorola device",
+    "No real SIM/carrier routing or cellular audio test",
+    "No physical dual-SIM, Bluetooth or haptic hardware verification"
+  ]
+}

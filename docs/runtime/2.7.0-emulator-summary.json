@@ -1,0 +1,589 @@
+{
+  "started_at": "2026-11-28T16:45:52.798486+00:00",
+  "serial": "emulator-5554",
+  "package": "com.scaller.premium.preview",
+  "status": "passed",
+  "tests": [
+    {
+      "name": "app_launch_and_default_dialer_setup",
+      "status": "passed",
+      "at": "2026-11-28T16:45:57.546091+00:00"
+    },
+    {
+      "name": "keypad_call_places_exact_outgoing_virtual_call_and_ends_it",
+      "status": "passed",
+      "at": "2026-11-28T16:46:40.723732+00:00"
+    },
+    {
+      "name": "speed_dial_long_press_places_exact_outgoing_virtual_call_and_ends_it",
+      "status": "passed",
+      "at": "2026-11-28T16:47:50.391656+00:00"
+    },
+    {
+      "name": "locked_incoming_wakes_screen_and_shows_correct_controls",
+      "status": "passed",
+      "at": "2026-11-28T16:47:56.751523+00:00"
+    },
+    {
+      "name": "answer_button_connects_virtual_call",
+      "status": "passed",
+      "at": "2026-11-28T16:48:00.880726+00:00"
+    },
+    {
+      "name": "answered_call_keeps_app_alive_and_posts_ongoing_notification",
+      "status": "passed",
+      "at": "2026-11-28T16:48:00.880758+00:00"
+    },
+    {
+      "name": "end_call_button_disconnects_and_preserves_keyguard",
+      "status": "passed",
+      "at": "2026-11-28T16:48:05.544203+00:00"
+    },
+    {
+      "name": "cold_background_incoming_restarts_app_and_shows_controls",
+      "status": "passed",
+      "at": "2026-11-28T16:48:13.963045+00:00"
+    },
+    {
+      "name": "decline_button_rejects_virtual_call_and_preserves_keyguard",
+      "status": "passed",
+      "at": "2026-11-28T16:48:18.617432+00:00"
+    },
+    {
+      "name": "second_incoming_visible_while_first_call_stays_active",
+      "status": "passed",
+      "at": "2026-11-28T16:48:30.172156+00:00"
+    },
+    {
+      "name": "answer_waiting_preserves_first_call",
+      "status": "passed",
+      "at": "2026-11-28T16:48:36.196563+00:00"
+    },
+    {
+      "name": "swap_two_live_calls",
+      "status": "passed",
+      "at": "2026-11-28T16:48:41.503455+00:00"
+    },
+    {
+      "name": "merge_two_calls_into_conference",
+      "status": "passed",
+      "at": "2026-11-28T16:48:47.321278+00:00"
+    },
+    {
+      "name": "multi_call_session_ends_and_preserves_keyguard",
+      "status": "passed",
+      "at": "2026-11-28T16:48:51.864913+00:00"
+    }
+  ],
+  "observations": {
+    "device": {
+      "ro.build.version.release": "17",
+      "ro.build.version.sdk": "37",
+      "ro.build.fingerprint": "google/sdk_gphone64_x86_64/emu64xa:17/CE2A.260420.051.A3/16571990:userdebug/dev-keys",
+      "ro.product.model": "sdk_gphone64_x86_64"
+    },
+    "virtual_modem": "gsm voice state: home\r\ngsm data state:  home\r\nOK\r\n",
+    "outgoing_fixture": {
+      "number": "15551230005",
+      "entry": "observed main keypad keys followed by the green Call button",
+      "injection": "none; the virtual modem handles the app's normal outgoing request",
+      "identity": "fresh cellular Telecom call plus full Call.Details number on CallActivity"
+    },
+    "outgoing_call": {
+      "call_id": "TC@1",
+      "number": "15551230005",
+      "first_observed_state": "DIALING",
+      "full_number_verified_on_call_screen": true
+    },
+    "speed_dial_fixture": {
+      "slot": 2,
+      "number": "15551230006",
+      "assignment": "actual manager UI; no call during edit/Save",
+      "keypad_empty": true,
+      "key_bounds": [
+        382,
+        943,
+        697,
+        1143
+      ],
+      "long_press_ms": 1000,
+      "injection": "none"
+    },
+    "speed-dial_call": {
+      "call_id": "TC@2",
+      "number": "15551230006",
+      "first_observed_state": "DIALING",
+      "full_number_verified_on_call_screen": true
+    },
+    "credential_verification": {
+      "user_id": 0,
+      "verified": true,
+      "method": "locksettings verify with nonempty test PIN during setup"
+    },
+    "02-before-locked-call": {
+      "showing": "true",
+      "occluded": "false",
+      "screenState": "SCREEN_STATE_OFF",
+      "interactiveState": "INTERACTIVE_STATE_SLEEP",
+      "credentialVerified": "true",
+      "deviceLocked": "true"
+    },
+    "03-locked-incoming": {
+      "number": "15551230001",
+      "telecom_call_id": "TC@3",
+      "telecom_handle": "tel:*********01",
+      "seconds_until_controls": 3.79,
+      "keyguard": {
+        "showing": "true",
+        "occluded": "true",
+        "screenState": "SCREEN_STATE_ON",
+        "interactiveState": "INTERACTIVE_STATE_AWAKE",
+        "credentialVerified": "true",
+        "deviceLocked": "true"
+      }
+    },
+    "locked-answer_incoming_slide_answer": {
+      "action": "Answer",
+      "bounds": [
+        63,
+        1936,
+        1017,
+        2167
+      ],
+      "start": [
+        540,
+        2051
+      ],
+      "end": [
+        969,
+        2051
+      ],
+      "duration_ms": 500
+    },
+    "answered_ongoing_notification": {
+      "key": "0|com.scaller.premium.preview|1003|s_call:d70fc00f-e7ab-49ab-89f2-1817c31690d7|10234",
+      "pid": "5544",
+      "source": "cmd notification list/get active records"
+    },
+    "after_end_keyguard": {
+      "keyguard": {
+        "showing": "true",
+        "occluded": "false",
+        "screenState": "SCREEN_STATE_ON",
+        "interactiveState": "INTERACTIVE_STATE_AWAKE",
+        "credentialVerified": "true",
+        "deviceLocked": "true"
+      },
+      "seconds_until_verified": 0.05
+    },
+    "cold_process": {
+      "pid_before_incoming": null,
+      "method": "am kill; never force-stop"
+    },
+    "06-before-cold-call": {
+      "showing": "true",
+      "occluded": "false",
+      "screenState": "SCREEN_STATE_ON",
+      "interactiveState": "INTERACTIVE_STATE_GOING_TO_SLEEP",
+      "credentialVerified": "true",
+      "deviceLocked": "true"
+    },
+    "07-cold-incoming": {
+      "number": "15551230002",
+      "telecom_call_id": "TC@4",
+      "telecom_handle": "tel:*********02",
+      "seconds_until_controls": 6.69,
+      "keyguard": {
+        "showing": "true",
+        "occluded": "true",
+        "screenState": "SCREEN_STATE_ON",
+        "interactiveState": "INTERACTIVE_STATE_AWAKE",
+        "credentialVerified": "true",
+        "deviceLocked": "true"
+      }
+    },
+    "cold_process_pid_after_incoming": "7883",
+    "cold-decline_incoming_slide_decline": {
+      "action": "Decline",
+      "bounds": [
+        63,
+        1936,
+        1017,
+        2167
+      ],
+      "start": [
+        540,
+        2051
+      ],
+      "end": [
+        110,
+        2051
+      ],
+      "duration_ms": 500
+    },
+    "after_decline_keyguard": {
+      "keyguard": {
+        "showing": "true",
+        "occluded": "false",
+        "screenState": "SCREEN_STATE_ON",
+        "interactiveState": "INTERACTIVE_STATE_AWAKE",
+        "credentialVerified": "true",
+        "deviceLocked": "true"
+      },
+      "seconds_until_verified": 0.09
+    },
+    "09-before-multi-call": {
+      "showing": "true",
+      "occluded": "false",
+      "screenState": "SCREEN_STATE_ON",
+      "interactiveState": "INTERACTIVE_STATE_GOING_TO_SLEEP",
+      "credentialVerified": "true",
+      "deviceLocked": "true"
+    },
+    "10-multi-first-incoming": {
+      "number": "15551230003",
+      "telecom_call_id": "TC@5",
+      "telecom_handle": "tel:*********03",
+      "seconds_until_controls": 3.49,
+      "keyguard": {
+        "showing": "true",
+        "occluded": "true",
+        "screenState": "SCREEN_STATE_ON",
+        "interactiveState": "INTERACTIVE_STATE_AWAKE",
+        "credentialVerified": "true",
+        "deviceLocked": "true"
+      }
+    },
+    "multi-call_incoming_slide_answer": {
+      "action": "Answer",
+      "bounds": [
+        63,
+        1936,
+        1017,
+        2167
+      ],
+      "start": [
+        540,
+        2051
+      ],
+      "end": [
+        969,
+        2051
+      ],
+      "duration_ms": 500
+    },
+    "second_call_transport": {
+      "kind": "modem_host_remote_session",
+      "port": 37017,
+      "source": "this run's emulator.log",
+      "state_oracle": "unchanged fresh Telecom mCalls assertions"
+    },
+    "multi-call_incoming_slide_hold-&-answer": {
+      "action": "Hold & answer",
+      "bounds": [
+        63,
+        1936,
+        1017,
+        2167
+      ],
+      "start": [
+        540,
+        2051
+      ],
+      "end": [
+        969,
+        2051
+      ],
+      "duration_ms": 500
+    },
+    "multi_call_conference": {
+      "TC@5": {
+        "id": "TC@5",
+        "state": "ACTIVE",
+        "connection_service": "com.android.phone/com.android.services.telephony.TelephonyConnectionService",
+        "handle": "tel:*********03",
+        "voip": "false",
+        "children": "0",
+        "has_parent": "true",
+        "capabilities": " sup_hld mutsep_cnfdis_cnf !v2a spd_aud"
+      },
+      "TC@6": {
+        "id": "TC@6",
+        "state": "ACTIVE",
+        "connection_service": "com.android.phone/com.android.services.telephony.TelephonyConnectionService",
+        "handle": "tel:*********04",
+        "voip": "false",
+        "children": "0",
+        "has_parent": "true",
+        "capabilities": " sup_hld mutsep_cnfdis_cnf !v2a spd_aud"
+      },
+      "ea64cfed-ab14-4c84-b51e-f14f71df0081": {
+        "id": "ea64cfed-ab14-4c84-b51e-f14f71df0081",
+        "state": "ACTIVE",
+        "connection_service": "com.android.phone/com.android.services.telephony.TelephonyConnectionService",
+        "handle": "null",
+        "voip": "false",
+        "children": "2",
+        "has_parent": "false",
+        "capabilities": " hld sup_hld mut mng_cnf"
+      }
+    },
+    "after_multi_call_keyguard": {
+      "keyguard": {
+        "showing": "true",
+        "occluded": "true",
+        "screenState": "SCREEN_STATE_ON",
+        "interactiveState": "INTERACTIVE_STATE_AWAKE",
+        "credentialVerified": "true",
+        "deviceLocked": "true"
+      },
+      "seconds_until_verified": 0.42
+    }
+  },
+  "call_state_source": "fresh dumpsys telecom CallsManager.mCalls only",
+  "call_transitions": [
+    {
+      "at": "2026-11-28T16:46:33.863526+00:00",
+      "number": "15551230005",
+      "call_id": "TC@1",
+      "state": "DIALING"
+    },
+    {
+      "at": "2026-11-28T16:46:36.656923+00:00",
+      "number": "15551230005",
+      "call_id": "TC@1",
+      "state": "ACTIVE"
+    },
+    {
+      "at": "2026-11-28T16:46:39.327299+00:00",
+      "number": "15551230005",
+      "call_id": "TC@1",
+      "state": "DISCONNECTING"
+    },
+    {
+      "at": "2026-11-28T16:46:40.189693+00:00",
+      "number": "15551230005",
+      "call_id": "TC@1",
+      "state": "REMOVED"
+    },
+    {
+      "at": "2026-11-28T16:47:20.456666+00:00",
+      "number": "15551230006",
+      "call_id": "TC@2",
+      "state": "DIALING"
+    },
+    {
+      "at": "2026-11-28T16:47:22.795835+00:00",
+      "number": "15551230006",
+      "call_id": "TC@2",
+      "state": "ACTIVE"
+    },
+    {
+      "at": "2026-11-28T16:47:25.694736+00:00",
+      "number": "15551230006",
+      "call_id": "TC@2",
+      "state": "DISCONNECTING"
+    },
+    {
+      "at": "2026-11-28T16:47:26.568354+00:00",
+      "number": "15551230006",
+      "call_id": "TC@2",
+      "state": "REMOVED"
+    },
+    {
+      "at": "2026-11-28T16:47:53.525482+00:00",
+      "number": "15551230001",
+      "call_id": "TC@3",
+      "state": "RINGING"
+    },
+    {
+      "at": "2026-11-28T16:47:59.489227+00:00",
+      "number": "15551230001",
+      "call_id": "TC@3",
+      "state": "ANSWERED"
+    },
+    {
+      "at": "2026-11-28T16:48:00.390180+00:00",
+      "number": "15551230001",
+      "call_id": "TC@3",
+      "state": "ACTIVE"
+    },
+    {
+      "at": "2026-11-28T16:48:03.057881+00:00",
+      "number": "15551230001",
+      "call_id": "TC@3",
+      "state": "DISCONNECTING"
+    },
+    {
+      "at": "2026-11-28T16:48:04.148093+00:00",
+      "number": "15551230001",
+      "call_id": "TC@3",
+      "state": "REMOVED"
+    },
+    {
+      "at": "2026-11-28T16:48:07.829786+00:00",
+      "number": "15551230002",
+      "call_id": "TC@4",
+      "state": "RINGING"
+    },
+    {
+      "at": "2026-11-28T16:48:17.576358+00:00",
+      "number": "15551230002",
+      "call_id": "TC@4",
+      "state": "REMOVED"
+    },
+    {
+      "at": "2026-11-28T16:48:20.722280+00:00",
+      "number": "15551230003",
+      "call_id": "TC@5",
+      "state": "RINGING"
+    },
+    {
+      "at": "2026-11-28T16:48:26.267482+00:00",
+      "number": "15551230003",
+      "call_id": "TC@5",
+      "state": "ACTIVE"
+    },
+    {
+      "at": "2026-11-28T16:48:27.589652+00:00",
+      "number": "15551230004",
+      "call_id": "TC@6",
+      "state": "RINGING"
+    },
+    {
+      "at": "2026-11-28T16:48:35.850449+00:00",
+      "number": "15551230003",
+      "call_id": "TC@5",
+      "state": "ON_HOLD"
+    },
+    {
+      "at": "2026-11-28T16:48:35.850468+00:00",
+      "number": "15551230004",
+      "call_id": "TC@6",
+      "state": "ACTIVE"
+    },
+    {
+      "at": "2026-11-28T16:48:41.161756+00:00",
+      "number": "15551230003",
+      "call_id": "TC@5",
+      "state": "ACTIVE"
+    },
+    {
+      "at": "2026-11-28T16:48:41.161778+00:00",
+      "number": "15551230004",
+      "call_id": "TC@6",
+      "state": "ON_HOLD"
+    },
+    {
+      "at": "2026-11-28T16:48:46.977127+00:00",
+      "number": "15551230004",
+      "call_id": "TC@6",
+      "state": "ACTIVE"
+    },
+    {
+      "at": "2026-11-28T16:48:50.251630+00:00",
+      "number": "15551230003",
+      "call_id": "TC@5",
+      "state": "REMOVED"
+    },
+    {
+      "at": "2026-11-28T16:48:50.251655+00:00",
+      "number": "15551230004",
+      "call_id": "TC@6",
+      "state": "REMOVED"
+    }
+  ],
+  "remote_modem_events": [
+    {
+      "at": "2026-11-28T16:48:26.672874+00:00",
+      "number": "15551230004",
+      "event": "connected",
+      "host": "::1",
+      "port": 37017
+    },
+    {
+      "at": "2026-11-28T16:48:26.672922+00:00",
+      "number": "15551230004",
+      "event": "incoming_state4_sent"
+    },
+    {
+      "at": "2026-11-28T16:48:35.826596+00:00",
+      "number": "15551230004",
+      "event": "received",
+      "data": "AT+REMOTECALL=0,0,0,\"0\",0\r"
+    },
+    {
+      "at": "2026-11-28T16:48:41.130335+00:00",
+      "number": "15551230004",
+      "event": "received",
+      "data": "AT+REMOTECALL=1,0,0,\"0\",0\r"
+    },
+    {
+      "at": "2026-11-28T16:48:46.954646+00:00",
+      "number": "15551230004",
+      "event": "received",
+      "data": "AT+REMOTECALL=0,0,0,\"0\",0\r"
+    },
+    {
+      "at": "2026-11-28T16:48:50.192333+00:00",
+      "number": "15551230004",
+      "event": "received",
+      "data": "AT+REMOTECALL=6,0,0,\"0\",0\r"
+    },
+    {
+      "at": "2026-11-28T16:48:50.192365+00:00",
+      "number": "15551230004",
+      "event": "peer_closed"
+    },
+    {
+      "at": "2026-11-28T16:48:52.854532+00:00",
+      "number": "15551230004",
+      "event": "cleanup_state6_sent"
+    },
+    {
+      "at": "2026-11-28T16:48:52.854562+00:00",
+      "number": "15551230004",
+      "event": "socket_closed"
+    }
+  ],
+  "limits": [
+    "No physical-device or Motorola firmware test",
+    "No real carrier call",
+    "No call audio test"
+  ],
+  "modem_wire_trace": {
+    "status": "captured",
+    "at": "2026-11-28T16:45:52.821244+00:00",
+    "packet_limit": 4096,
+    "snaplen": 2048,
+    "ports": [
+      37017,
+      39403
+    ],
+    "interface": "lo",
+    "command": [
+      "/usr/bin/sudo",
+      "-n",
+      "/usr/bin/tcpdump",
+      "-i",
+      "lo",
+      "-n",
+      "-U",
+      "-s",
+      "2048",
+      "-c",
+      "4096",
+      "-Z",
+      "runner",
+      "-w",
+      "/home/runner/work/s-caller-2.0/s-caller-2.0/qa-results/modem-wire.pcap",
+      "tcp and (port 37017 or port 39403)"
+    ],
+    "source": "this run's emulator.log",
+    "max_packet_bytes": 8454168,
+    "exit_code": 0,
+    "finished_at": "2026-11-28T16:48:52.932207+00:00"
+  },
+  "cleanup_errors": [],
+  "finished_at": "2026-11-28T16:48:52.932250+00:00"
+}
