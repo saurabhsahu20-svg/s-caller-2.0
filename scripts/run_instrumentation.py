@@ -29,6 +29,9 @@ PREVIEWS = (
     "feature-history-delete-confirmation.png",
     "feature-history-post-cancel.png",
     "feature-history-grouped-row.png", "feature-contact-search-live.png",
+    "feature-contact-search-swipe-name.png", "feature-contact-search-swipe-number.png",
+    "feature-contact-details.png", "feature-contact-details-large-text.png", "feature-contact-delete-confirmation.png",
+    "feature-contact-details-navigation.png", "feature-contact-delete-navigation.png",
     "feature-history-group-delete-confirmation.png", "feature-history-group-menu-failure.png",
     "feature-history-details.png", "feature-incoming-slider.png", "feature-calling-sim-picker.png",
 )
@@ -55,7 +58,7 @@ def main() -> int:
         "runner": RUNNER,
         "serial": SERIAL,
         "android_sdk": shell("getprop", "ro.build.version.sdk"),
-        "scope": "Gestures, navigation, preferences, local call-photo decoding/presentation, installed icon, history selection, exact-ID deletion of synthetic call-log fixtures, multi-call control callbacks and intercepted composer/editor intents; no real calls or messages are sent",
+        "scope": "Gestures, searched contact actions, contact details and confirmed deletion of owned synthetic contact fixtures, navigation, preferences, local call-photo decoding/presentation, installed icon, history selection, exact-ID deletion of synthetic call-log fixtures, multi-call control callbacks and intercepted composer/editor intents; no real calls or messages are sent",
     }
     output = ""
     previews_cleared = False
@@ -86,16 +89,17 @@ def main() -> int:
             shell("telecom", "set-default-dialer", PACKAGE)
             if shell("telecom", "get-default-dialer") != PACKAGE:
                 raise RuntimeError("The disposable emulator did not select the default phone app")
-        for permission in ("READ_CALL_LOG", "WRITE_CALL_LOG"):
+        for permission in ("READ_CALL_LOG", "WRITE_CALL_LOG", "READ_CONTACTS", "WRITE_CONTACTS"):
             # The dialer role may already grant these restricted permissions.
             # Redundant-grant shell errors are harmless only if state is granted.
             shell("pm", "grant", PACKAGE, "android.permission." + permission, check=False)
         package_state = shell("dumpsys", "package", PACKAGE)
         (args.output / "instrumentation-permissions.txt").write_text(package_state, encoding="utf-8")
-        for permission in ("READ_CALL_LOG", "WRITE_CALL_LOG"):
+        for permission in ("READ_CALL_LOG", "WRITE_CALL_LOG", "READ_CONTACTS", "WRITE_CONTACTS"):
             if not re.search(r"android\.permission\." + permission + r":\s*granted=true", package_state):
                 raise RuntimeError("The disposable emulator did not grant " + permission)
         summary["synthetic_call_log_access"] = "default phone app with READ_CALL_LOG and WRITE_CALL_LOG"
+        summary["synthetic_contact_access"] = "READ_CONTACTS and WRITE_CONTACTS; fixture tests only delete their own returned IDs"
         shell("input", "keyevent", "KEYCODE_WAKEUP")
         shell("wm", "dismiss-keyguard")
         shell("run-as", PACKAGE, "rm", "-f", *("files/qa/" + name for name in PREVIEWS))

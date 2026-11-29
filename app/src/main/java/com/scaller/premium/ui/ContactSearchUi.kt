@@ -1,6 +1,5 @@
 package com.scaller.premium.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -14,7 +13,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,31 +39,42 @@ fun ContactSearchHeader(query: String, onQueryChange: (String) -> Unit, onClose:
     }
 }
 
-/** A compact direct-call result; editing and history remain explicit separate actions. */
+/** Compact search results retain the same call/message gestures as the Contacts list. */
 @Composable
-fun ContactSearchRow(contact: ContactEntry, onCall: () -> Unit, onEditNumber: () -> Unit,
-    onEditContact: () -> Unit, onHistory: (() -> Unit)? = null) {
-    var menu by remember(contact.id, contact.number) { mutableStateOf(false) }
-    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth().testTag("contact-search:${contact.id}:${contact.number}")) {
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Call ${contact.name}", onClick = onCall)
-                .padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                ContactAvatar(contact.name, contact.photoUri, 42.dp, revision = contact.lastUpdatedTimestamp)
-                Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(contact.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(contact.number, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            IconButton(onClick = onCall) { SIcon(Symbol.PHONE, color = MaterialTheme.colorScheme.primary,
-                description = "Call ${contact.name}, ${contact.number}") }
-            Box {
-                IconButton(onClick = { menu = true }) { SIcon(Symbol.MORE, description = "More for ${contact.name}") }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Edit number before call") }, onClick = { menu = false; onEditNumber() })
-                    if (onHistory != null) DropdownMenuItem(text = { Text("Call history") }, onClick = { menu = false; onHistory() })
-                    DropdownMenuItem(text = { Text("Edit saved contact") }, onClick = { menu = false; onEditContact() })
+fun ContactSearchRow(contact: ContactEntry, onCall: () -> Unit, onMessage: () -> Unit,
+    onDetails: () -> Unit, swipeEnabled: Boolean, onEditNumber: () -> Unit, onEditContact: () -> Unit,
+    onHistory: (() -> Unit)? = null) {
+    // A replacement result must never inherit a drag or menu from another number.
+    key(contact.id, contact.number) {
+        var menu by remember { mutableStateOf(false) }
+        val title = contact.name.ifBlank { contact.number }
+        SwipeActionRow(
+            label = title, onCall = onCall, onMessage = onMessage,
+            enabled = contact.number.isNotBlank(), swipeEnabled = swipeEnabled,
+            onTap = onDetails, onTapLabel = "Open contact details for $title",
+            modifier = Modifier.testTag("contact-search:${contact.id}:${contact.number}"),
+        ) {
+            Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ContactAvatar(title, contact.photoUri, 42.dp, revision = contact.lastUpdatedTimestamp)
+                        Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(contact.number, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    IconButton(onClick = onCall, enabled = contact.number.isNotBlank()) { SIcon(Symbol.PHONE, color = MaterialTheme.colorScheme.primary,
+                        description = "Call $title, ${contact.number}") }
+                    Box {
+                        IconButton(onClick = { menu = true }) { SIcon(Symbol.MORE, description = "More for $title") }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Edit number before call") }, onClick = { menu = false; onEditNumber() })
+                            if (onHistory != null) DropdownMenuItem(text = { Text("Call history") }, onClick = { menu = false; onHistory() })
+                            DropdownMenuItem(text = { Text("Edit saved contact") }, onClick = { menu = false; onEditContact() })
+                        }
+                    }
                 }
             }
         }

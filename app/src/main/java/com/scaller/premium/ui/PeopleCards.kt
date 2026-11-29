@@ -32,6 +32,7 @@ fun ContactCard(
     swipeEnabled: Boolean,
     onCall: () -> Unit,
     onMessage: () -> Unit,
+    onDetails: () -> Unit,
     onEditPhoto: () -> Unit,
     onFavorite: () -> Unit,
     onWhatsApp: () -> Unit,
@@ -41,6 +42,7 @@ fun ContactCard(
     SwipeActionRow(
         label = title, onCall = onCall, onMessage = onMessage,
         enabled = contact.number.isNotBlank(), swipeEnabled = swipeEnabled,
+        onTap = onDetails, onTapLabel = "Open contact details for $title",
     ) {
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
             Row(Modifier.padding(start = 14.dp, top = 14.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {

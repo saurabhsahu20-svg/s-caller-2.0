@@ -164,6 +164,14 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     var pendingDeleteIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     var deleteConfirmationVisible by rememberSaveable { mutableStateOf(false) }
     var deletingHistory by remember { mutableStateOf(false) }
+    // A contact view may be reopened, but a deletion request/consent is never restored.
+    var detailContact by remember { mutableStateOf<ContactEntry?>(null) }
+    var contactDeleteRequest by remember { mutableStateOf<ContactDeleteRequest?>(null) }
+    var contactDeleteBusy by remember { mutableStateOf(false) }
+    var contactDeleteError by remember { mutableStateOf<String?>(null) }
+    var contactDeleteGeneration by remember { mutableLongStateOf(0) }
+    var contactPermissionTarget by remember { mutableStateOf<ContactEntry?>(null) }
+    var contactPermissionResume by remember { mutableStateOf<ContactEntry?>(null) }
     var socialTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var socialNumber by rememberSaveable { mutableStateOf("") }
     var socialError by rememberSaveable { mutableStateOf<String?>(null) }
@@ -214,6 +222,16 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             message("Call history changes need permission. You can allow it from app settings.")
         }
     }
+    val contactWriteRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val target = contactPermissionTarget
+        contactPermissionTarget = null
+        refreshAccess()
+        if (target != null && detailContact?.id == target.id && detailContact?.lookupKey == target.lookupKey) {
+            // Permission never confirms deletion. Refresh the snapshot and show a new confirmation.
+            if (granted) contactPermissionResume = target
+            else contactDeleteError = "Allow contact changes to delete this contact. You can manage this permission in your phone's app settings."
+        }
+    }
     fun openSettings(intent: Intent) {
         runCatching { settingsRequest.launch(intent) }.onFailure { message("This settings screen is unavailable. Open S Caller Premium in your phone's app settings.") }
     }
@@ -230,6 +248,12 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         selectionMode = false
         selectedCallIds = emptyList()
         detailCallId = null
+        contactDeleteGeneration++
+        detailContact = null
+        contactDeleteRequest = null
+        contactDeleteBusy = false
+        contactPermissionTarget = null
+        contactPermissionResume = null
     }
     fun requestCall(number: String) {
         // A new attempt supersedes the earlier request even when its own address
@@ -347,6 +371,96 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         // back to its search field when the dialog closes.
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
+    }
+    fun closeContactDetails() {
+        if (contactDeleteBusy) return
+        contactDeleteGeneration++
+        detailContact = null
+        contactDeleteRequest = null
+        contactDeleteError = null
+        contactPermissionTarget = null
+        contactPermissionResume = null
+    }
+    fun showContactDetails(contact: ContactEntry) {
+        if (contactDeleteBusy) return
+        invalidateOutgoingRequest()
+        clearEditorFocus()
+        contactDeleteGeneration++
+        detailCallId = null
+        accountPickerVisible = false
+        contactDeleteRequest = null
+        contactDeleteError = null
+        contactPermissionTarget = null
+        contactPermissionResume = null
+        detailContact = contact
+    }
+    fun requestContactDelete(contact: ContactEntry) {
+        if (contactDeleteBusy || loading || contactPermissionTarget != null) return
+        invalidateOutgoingRequest()
+        clearEditorFocus()
+        contactDeleteRequest = null
+        contactDeleteError = null
+        val current = contacts.firstOrNull {
+            it.id == contact.id && it.lookupKey == contact.lookupKey && it.number == contact.number
+        }
+        if (current == null || !DeviceAccess.read(context).contacts) {
+            contactDeleteError = "This contact changed or is unavailable. Refresh Contacts and try again."
+            refreshAccess()
+            return
+        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            contactPermissionTarget = current
+            contactWriteRequest.launch(Manifest.permission.WRITE_CONTACTS)
+            return
+        }
+        val generation = ++contactDeleteGeneration
+        contactDeleteBusy = true
+        scope.launch {
+            try {
+                val prepared = ContactDeletion.prepare(context, current)
+                if (generation != contactDeleteGeneration || detailContact?.id != current.id || detailContact?.lookupKey != current.lookupKey) return@launch
+                prepared.onSuccess { contactDeleteRequest = it }
+                    .onFailure { contactDeleteError = it.message ?: "This contact could not be checked. Please try again." }
+            } finally {
+                if (generation == contactDeleteGeneration) contactDeleteBusy = false
+            }
+        }
+    }
+    fun cancelContactDelete() {
+        if (contactDeleteBusy) return
+        contactDeleteGeneration++
+        contactDeleteRequest = null
+        contactDeleteError = null
+    }
+    fun confirmContactDelete() {
+        val request = contactDeleteRequest ?: return
+        if (contactDeleteBusy || detailContact?.id != request.contactId) return
+        val generation = ++contactDeleteGeneration
+        contactDeleteBusy = true
+        scope.launch {
+            try {
+                val result = ContactDeletion.deleteConfirmed(context, request)
+                if (generation != contactDeleteGeneration) return@launch
+                contactDeleteRequest = null
+                if (result.status == ContactDeleteStatus.DELETED) {
+                    contacts = contacts.filterNot { it.id == request.contactId }
+                    if (request.contactId in preferences.favoriteContactIds) {
+                        runCatching { preferences.toggleFavorite(request.contactId) }
+                    }
+                    detailContact = null
+                    contactDeleteError = null
+                    message("Contact deleted. Call history is kept.")
+                } else {
+                    contactDeleteError = result.message
+                    message(result.message)
+                }
+            } finally {
+                // Provider IPC may commit before cancellation or a new intent arrives.
+                // Always reload; neither an interrupted response nor stale UI implies no change.
+                refreshAccess()
+                if (generation == contactDeleteGeneration) contactDeleteBusy = false
+            }
+        }
     }
     fun editNumber(number: String) {
         if (number.isBlank()) return
@@ -502,6 +616,12 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             speedDialVisible = false
             searchOpen = false
             search = ""
+            contactDeleteGeneration++
+            detailContact = null
+            contactDeleteRequest = null
+            contactDeleteBusy = false
+            contactPermissionTarget = null
+            contactPermissionResume = null
         }
         if (requestedNumber != null) { digits = requestedNumber; destination = Destination.KEYPAD }
         else if (requestSequence > 0) destination = Destination.RECENTS
@@ -570,6 +690,40 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             selectedCallIds = selectedCallIds.filter { it in valid }
             if (detailCallId != null && detailCallId !in valid) detailCallId = null
         }
+    }
+
+    LaunchedEffect(contacts, access.contacts, loading) {
+        val selected = detailContact ?: return@LaunchedEffect
+        if (!access.contacts || (!loading && contacts.none { it.id == selected.id && it.lookupKey == selected.lookupKey })) {
+            if (!contactDeleteBusy) closeContactDetails()
+        }
+    }
+    LaunchedEffect(contactPermissionResume, loading) {
+        val target = contactPermissionResume ?: return@LaunchedEffect
+        if (loading) return@LaunchedEffect
+        contactPermissionResume = null
+        if (detailContact?.id == target.id && detailContact?.lookupKey == target.lookupKey) {
+            val current = contacts.firstOrNull { it.id == target.id && it.lookupKey == target.lookupKey && it.number == target.number }
+            if (current != null) requestContactDelete(current)
+            else contactDeleteError = "This contact changed. Review its details before deleting."
+        }
+    }
+
+    val selectedContact = detailContact
+    if (selectedContact != null && access.contacts) {
+        val numbers = contacts.filter { it.id == selectedContact.id && it.lookupKey == selectedContact.lookupKey }
+        val current = numbers.firstOrNull { it.number == selectedContact.number } ?: numbers.firstOrNull() ?: selectedContact
+        ContactDetailsSheet(current, numbers,
+            onCall = { number -> closeContactDetails(); requestCall(number) },
+            onMessage = { number -> composeMessage(number) },
+            onEdit = { cancelContactDelete(); clearEditorFocus(); editPhoto(current) },
+            onDelete = { requestContactDelete(current) }, onDismiss = ::closeContactDetails,
+            busy = contactDeleteBusy || loading, errorMessage = contactDeleteError)
+    }
+    contactDeleteRequest?.let { request ->
+        ContactDeleteConfirmationDialog(name = request.name, numbers = request.numbers,
+            rawContactCount = request.rawContactCount, hasSyncedAccount = request.hasSyncedAccount,
+            busy = contactDeleteBusy, onConfirm = ::confirmContactDelete, onCancel = ::cancelContactDelete)
     }
 
     val detailCall = if (access.history && dataError == null) recents.firstOrNull { it.id == detailCallId } else null
@@ -732,7 +886,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                 LazyColumn(Modifier.fillMaxSize().imePadding().testTag("contact-search-results"),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item { Text("Tap a contact or its phone button to call.", style = MaterialTheme.typography.labelSmall,
+                    item { Text(if (settings.swipeEnabled) "Tap for details · swipe right to call, left to message" else "Tap a contact for details · phone button to call", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp)) }
                     if (loading) item { CircularProgressIndicator(Modifier.padding(20.dp)) }
                     else if (dataError != null) item { ListNotice(Symbol.SHIELD, "Unable to load", dataError.orEmpty(), "Try again") { refresh++ } }
@@ -745,6 +899,8 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                             val key = entry.canonicalNumber ?: historyNumberKey(entry.number)
                             val historyGroup = groupedHistory.firstOrNull { it.latest.visibleNumberKey() == key && key != null }
                             ContactSearchRow(entry, onCall = { digits = entry.number; requestCall(entry.number) },
+                                onMessage = { composeMessage(entry.number) }, swipeEnabled = settings.swipeEnabled,
+                                onDetails = { showContactDetails(entry) },
                                 onEditNumber = { editNumber(entry.number) }, onEditContact = { editPhoto(entry) },
                                 onHistory = historyGroup?.let { group -> { clearEditorFocus(); detailCallId = group.latest.id } })
                         }
@@ -858,7 +1014,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
-                                if (contactsPage) Text(if (settings.swipeEnabled) "Swipe right to call · left to message" else "Tap a name to call", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                                if (contactsPage) Text(if (settings.swipeEnabled) "Tap for details · swipe right to call, left to message" else "Tap a name for contact details", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                                 if (destination == Destination.RECENTS && access.history && !loading && dataError == null) {
                                     Spacer(Modifier.height(12.dp))
                                     CallHistoryFilters(historyCounts, historyFilter) { historyFilter = it; selectedCallIds = emptyList() }
@@ -900,6 +1056,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                                 items(shownContacts, key = { "contact:${it.id}:${it.number}" }) { entry ->
                                     ContactCard(entry, entry.id in settings.favoriteContactIds, numberCounts[entry.id] ?: 1, settings.swipeEnabled,
                                         onCall = { requestCall(entry.number) }, onMessage = { composeMessage(entry.number) },
+                                        onDetails = { showContactDetails(entry) },
                                         onEditPhoto = { editPhoto(entry) }, onFavorite = { toggleFavorite(entry) },
                                         onWhatsApp = { openSocial(SocialApp.WHATSAPP, entry.number) }, onTelegram = { openSocial(SocialApp.TELEGRAM, entry.number) },
                                     )

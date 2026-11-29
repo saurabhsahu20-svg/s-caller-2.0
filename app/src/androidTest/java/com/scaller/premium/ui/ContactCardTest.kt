@@ -12,6 +12,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -29,7 +30,7 @@ class ContactCardTest {
 
     @Test
     fun childButtonsRouteOnlyTheirOwnActions_withoutBubblingIntoCall() {
-        val counts = listOf("call", "message", "photo", "favorite", "whatsapp", "telegram")
+        val counts = listOf("details", "call", "message", "photo", "favorite", "whatsapp", "telegram")
             .associateWith { AtomicInteger() }
         val contact = ContactEntry(900000001L, "Synthetic contact", "+15551230001", null)
         compose.setContent {
@@ -38,6 +39,7 @@ class ContactCardTest {
                     Box(Modifier.width(360.dp).background(MaterialTheme.colorScheme.background).testTag("contact-fixture")) {
                         ContactCard(
                             contact = contact, favorite = false, numberCount = 1, swipeEnabled = true,
+                            onDetails = { counts.getValue("details").incrementAndGet() },
                             onCall = { counts.getValue("call").incrementAndGet() },
                             onMessage = { counts.getValue("message").incrementAndGet() },
                             onEditPhoto = { counts.getValue("photo").incrementAndGet() },
@@ -64,6 +66,14 @@ class ContactCardTest {
             expected[action] = expected.getValue(action) + 1
             compose.runOnIdle {
                 counts.forEach { (name, count) -> assertEquals("After $action: only its own callback may run ($name)", expected.getValue(name), count.get()) }
+            }
+        }
+        // Tap the name's actual bounds, outside the photo/favorite/shortcut child buttons.
+        compose.onNodeWithText(contact.name, useUnmergedTree = true).performTouchInput { click() }
+        expected["details"] = 1
+        compose.runOnIdle {
+            counts.forEach { (name, count) ->
+                assertEquals("The contact name opens details once without invoking a call ($name)", expected.getValue(name), count.get())
             }
         }
     }
