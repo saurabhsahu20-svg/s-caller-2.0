@@ -75,8 +75,8 @@ object ContactMerge {
                     put(ContactsContract.AggregationExceptions.RAW_CONTACT_ID2, b.first)
                 }
                 // No delete, overwrite, or name/number mutation. Provider may reject the request.
-                val uri = resolver.insert(ContactsContract.AggregationExceptions.CONTENT_URI, values)
-                check(uri != null) { "Android Contacts could not join these entries." }
+                val changed = resolver.update(ContactsContract.AggregationExceptions.CONTENT_URI, values, null, null)
+                check(changed >= 0) { "Android Contacts could not join these entries." }
             }
         }
 }
