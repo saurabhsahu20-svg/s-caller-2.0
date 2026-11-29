@@ -6,12 +6,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -19,6 +22,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import com.scaller.premium.data.ContactEntry
 
 /** Read-only presentation. Edit/delete callbacks belong to the activity's guarded flow. */
@@ -52,6 +57,7 @@ fun ContactDetailsSheet(
         containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground,
     ) {
+        ContactDetailsSystemBars()
         Column(Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * .86f).dp)
             .testTag("contact-details-sheet")) {
             Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp),
@@ -118,6 +124,28 @@ fun ContactDetailsSheet(
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.fillMaxWidth().testTag("contact-details-error").semantics { liveRegion = LiveRegionMode.Polite })
             }
+        }
+    }
+}
+
+@Composable
+private fun ContactDetailsSystemBars() {
+    val view = LocalView.current
+    val lightBackground = MaterialTheme.colorScheme.background.luminance() > .5f
+    DisposableEffect(view, lightBackground) {
+        // Material 3 1.3 uses the system theme for its dialog icons. This app's
+        // selected theme can differ; update only this sheet's own dialog window.
+        val window = (view as? DialogWindowProvider)?.window
+            ?: generateSequence(view.parent) { it.parent }
+                .filterIsInstance<DialogWindowProvider>().firstOrNull()?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        val previousStatus = controller?.isAppearanceLightStatusBars
+        val previousNavigation = controller?.isAppearanceLightNavigationBars
+        controller?.isAppearanceLightStatusBars = lightBackground
+        controller?.isAppearanceLightNavigationBars = lightBackground
+        onDispose {
+            if (previousStatus != null) controller?.isAppearanceLightStatusBars = previousStatus
+            if (previousNavigation != null) controller?.isAppearanceLightNavigationBars = previousNavigation
         }
     }
 }

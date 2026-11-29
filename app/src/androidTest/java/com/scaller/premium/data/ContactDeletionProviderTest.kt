@@ -132,6 +132,23 @@ class ContactDeletionProviderTest {
         }
     }
 
+    @Test
+    fun readOnlySourceIsRejectedDuringPreparation_andBlocksAnEarlierWritableSnapshot() = runBlocking {
+        val context = disposableContext()
+        SyntheticContacts(context).use { fixture ->
+            val target = fixture.insert("Read only", listOf("+15551230153"))
+            fixture.insert("Unrelated", listOf("+15551230154"))
+            val oldRequest = ContactDeletion.prepare(context, fixture.entry(target)).getOrThrow()
+            fixture.markReadOnly(target)
+            val before = fixture.rows()
+            val preparation = ContactDeletion.prepare(context, fixture.entry(target))
+            assertTrue("A documented read-only source cannot be treated as writable", preparation.isFailure)
+            assertTrue(preparation.exceptionOrNull()?.message.orEmpty().contains("read-only"))
+            assertEquals(ContactDeleteStatus.CHANGED, ContactDeletion.deleteConfirmed(context, oldRequest).status)
+            assertEquals("A new read-only restriction must preserve every contact", before, fixture.rows())
+        }
+    }
+
     private fun disposableContext(): Context {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
@@ -218,6 +235,19 @@ class ContactDeletionProviderTest {
             val deadline = SystemClock.elapsedRealtime() + 2_000
             while (contactId(first) != contactId(second) && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(20)
             check(contactId(first) == contactId(second)) { "Synthetic raw contacts did not aggregate" }
+        }
+
+        fun markReadOnly(rawId: Long) {
+            check(rawId in ids)
+            assertEquals("Only the owned fixture is marked read-only", 1, resolver.update(
+                ContentUris.withAppendedId(ContactsContract.RawContacts.CONTENT_URI, rawId),
+                ContentValues().apply { put(ContactsContract.RawContacts.RAW_CONTACT_IS_READ_ONLY, 1) }, null, null))
+            checkNotNull(resolver.query(ContactsContract.RawContacts.CONTENT_URI,
+                arrayOf(ContactsContract.RawContacts._ID),
+                "${ContactsContract.RawContacts._ID} = ? AND ${ContactsContract.RawContacts.RAW_CONTACT_IS_READ_ONLY} = 1",
+                arrayOf(rawId.toString()), null)).use { cursor ->
+                assertEquals("The real provider must store the read-only flag", 1, cursor.count)
+            }
         }
 
         private fun phoneNumbers(rawId: Long): List<String> =

@@ -129,10 +129,9 @@ object ContactDeletion {
             )
             sources.forEach { source ->
                 operations += ContentProviderOperation.newAssertQuery(ContactsContract.RawContacts.CONTENT_URI)
-                    .withSelection("${ContactsContract.RawContacts._ID} = ? AND ${ContactsContract.RawContacts.CONTACT_ID} = ? AND ${ContactsContract.RawContacts.DELETED} = 0",
+                    .withSelection("${ContactsContract.RawContacts._ID} = ? AND ${ContactsContract.RawContacts.CONTACT_ID} = ? AND ${ContactsContract.RawContacts.DELETED} = 0 AND ${ContactsContract.RawContacts.RAW_CONTACT_IS_READ_ONLY} = 0",
                         arrayOf(source.id.toString(), identity.id.toString()))
                     .withValue(ContactsContract.RawContacts.VERSION, source.version)
-                    .withValue(ContactsContract.RawContacts.RAW_CONTACT_IS_READ_ONLY, 0)
                     .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, source.accountName)
                     .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, source.accountType)
                     .withExpectedCount(1).build()
@@ -188,9 +187,8 @@ object ContactDeletion {
 
     private fun readRawContacts(context: Context, id: Long): List<ContactDeleteRaw> {
         val columns = arrayOf(ContactsContract.RawContacts._ID, ContactsContract.RawContacts.VERSION,
-            ContactsContract.RawContacts.RAW_CONTACT_IS_READ_ONLY, ContactsContract.RawContacts.ACCOUNT_NAME,
-            ContactsContract.RawContacts.ACCOUNT_TYPE)
-        return checkNotNull(context.contentResolver.query(ContactsContract.RawContacts.CONTENT_URI, columns,
+            ContactsContract.RawContacts.ACCOUNT_NAME, ContactsContract.RawContacts.ACCOUNT_TYPE)
+        val sources = checkNotNull(context.contentResolver.query(ContactsContract.RawContacts.CONTENT_URI, columns,
             "${ContactsContract.RawContacts.CONTACT_ID} = ? AND ${ContactsContract.RawContacts.DELETED} = 0",
             arrayOf(id.toString()), "${ContactsContract.RawContacts._ID} ASC")) {
             "The contact's linked sources could not be read. Try again later."
@@ -198,11 +196,26 @@ object ContactDeletion {
             buildList {
                 while (cursor.moveToNext()) {
                     check(size < MAX_LINKED_SOURCES) { "Manage this contact's many linked sources in your Contacts app." }
-                    add(ContactDeleteRaw(cursor.getLong(0), cursor.getLong(1), cursor.getInt(2) != 0,
-                        cursor.getString(3), cursor.getString(4)))
+                    // Unknown writability is deliberately not treated as writable.
+                    add(ContactDeleteRaw(cursor.getLong(0), cursor.getLong(1), true,
+                        cursor.getString(2), cursor.getString(3)))
                 }
             }
         }
+        // AOSP exposes this documented flag in the raw-contact view for selection,
+        // but omits it from the public projection map (including on Android 8).
+        // Select IDs known to be writable instead of projecting an unsupported column.
+        val writableIds: Set<Long> = try {
+            checkNotNull(context.contentResolver.query(ContactsContract.RawContacts.CONTENT_URI,
+                arrayOf(ContactsContract.RawContacts._ID),
+                "${ContactsContract.RawContacts.CONTACT_ID} = ? AND ${ContactsContract.RawContacts.DELETED} = 0 AND ${ContactsContract.RawContacts.RAW_CONTACT_IS_READ_ONLY} = 0",
+                arrayOf(id.toString()), null)) {
+                "The Contacts provider could not confirm writable sources. Manage this contact in your Contacts app."
+            }.use { cursor -> buildSet<Long> { while (cursor.moveToNext()) add(cursor.getLong(0)) } }
+        } catch (_: IllegalArgumentException) {
+            throw IllegalStateException("This Contacts provider cannot confirm writable sources. Manage this contact in your Contacts app.")
+        }
+        return sources.map { it.copy(readOnly = it.id !in writableIds) }
     }
 
     private fun readNumbers(context: Context, id: Long): List<String> {

@@ -1,22 +1,22 @@
 package com.scaller.premium.ui
 
+import android.content.res.Configuration
+import android.util.DisplayMetrics
 import android.view.KeyEvent
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.scaller.premium.data.ContactEntry
@@ -30,7 +30,7 @@ import org.junit.runner.RunWith
 /** Synthetic data and counted callbacks: these UI cases never modify a saved contact. */
 @RunWith(AndroidJUnit4::class)
 class ContactDetailsSheetTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val selected = ContactEntry(900000061L, "Samira Sample", "+15551230061", null)
     private val otherNumber = selected.copy(number = "+15551230062")
 
@@ -75,6 +75,7 @@ class ContactDetailsSheetTest {
         }
     }
 
+    @Suppress("DEPRECATION") // Test-only configuration, restored before the fixture finishes.
     @Test
     fun largeTextAndManyNumbersStayScrollable_andBusyOrErrorStatesKeepActionsSafe() {
         val busy = mutableStateOf(true)
@@ -82,35 +83,53 @@ class ContactDetailsSheetTest {
         val callbacks = mutableListOf<String>()
         val contact = selected.copy(name = "A long saved contact name that remains readable with larger text")
         val numbers = (1..12).map { contact.copy(number = "+1555123${(60 + it).toString().padStart(4, '0')}") }
-        compose.setContent {
-            val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1.6f)) {
+        val resources = compose.activity.resources
+        val originalConfiguration = Configuration(resources.configuration)
+        val originalMetrics = DisplayMetrics().apply { setTo(resources.displayMetrics) }
+        val showSheet = mutableStateOf(true)
+        try {
+            // A ModalBottomSheet owns an Android dialog window. Configure that window's
+            // host resources instead of overriding only the parent composition's density.
+            compose.runOnUiThread {
+                resources.updateConfiguration(Configuration(originalConfiguration).apply { fontScale = 1.6f }, originalMetrics)
+            }
+            compose.setContent {
                 SCallerTheme("emerald") {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        ContactDetailsSheet(contact, numbers,
+                        if (showSheet.value) ContactDetailsSheet(contact, numbers,
                             onCall = { callbacks += "call:$it" }, onMessage = { callbacks += "message:$it" },
                             onEdit = { callbacks += "edit" }, onDelete = { callbacks += "request-delete" },
                             onDismiss = { callbacks += "close" }, busy = busy.value, errorMessage = error.value)
                     }
                 }
             }
+            val renderedScale = compose.onNodeWithTag("contact-details-number:${selected.number}")
+                .fetchSemanticsNode().layoutInfo.density.fontScale
+            assertEquals("The actual dialog content must render at the requested font scale", 1.6f, renderedScale, .001f)
+            compose.onNodeWithTag("contact-details-close").assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithTag("contact-details-call:${selected.number}").performScrollTo().assertIsNotEnabled()
+            compose.onNodeWithTag("contact-details-message:${selected.number}").performScrollTo().assertIsNotEnabled()
+            compose.onNodeWithTag("contact-details-edit").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithTag("contact-details-delete").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+            compose.runOnIdle {
+                assertTrue(callbacks.isEmpty())
+                busy.value = false
+                error.value = "Contacts access was removed. Allow access and try again."
+            }
+            compose.onNodeWithTag("contact-details-error").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("contact-details-delete").performScrollTo().assertIsEnabled()
+            captureDisplayPreview("feature-contact-details-large-text.png")
+            compose.onNodeWithTag("contact-details-edit").performScrollTo().assertIsEnabled().performClick()
+            compose.onNodeWithTag("contact-details-close").assertIsDisplayed().assertIsEnabled()
+            compose.runOnIdle { assertEquals(listOf("edit"), callbacks) }
+        } finally {
+            try {
+                compose.runOnUiThread { showSheet.value = false }
+                compose.waitForIdle()
+            } finally {
+                compose.runOnUiThread { resources.updateConfiguration(originalConfiguration, originalMetrics) }
+            }
         }
-        compose.onNodeWithTag("contact-details-close").assertIsDisplayed().assertIsNotEnabled()
-        compose.onNodeWithTag("contact-details-call:${selected.number}").performScrollTo().assertIsNotEnabled()
-        compose.onNodeWithTag("contact-details-message:${selected.number}").performScrollTo().assertIsNotEnabled()
-        compose.onNodeWithTag("contact-details-edit").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
-        compose.onNodeWithTag("contact-details-delete").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
-        compose.runOnIdle {
-            assertTrue(callbacks.isEmpty())
-            busy.value = false
-            error.value = "Contacts access was removed. Allow access and try again."
-        }
-        compose.onNodeWithTag("contact-details-error").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("contact-details-delete").performScrollTo().assertIsEnabled()
-        captureDisplayPreview("feature-contact-details-large-text.png")
-        compose.onNodeWithTag("contact-details-edit").performScrollTo().assertIsEnabled().performClick()
-        compose.onNodeWithTag("contact-details-close").assertIsDisplayed().assertIsEnabled()
-        compose.runOnIdle { assertEquals(listOf("edit"), callbacks) }
     }
 
     @Test
