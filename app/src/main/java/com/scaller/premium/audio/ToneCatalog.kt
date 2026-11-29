@@ -19,11 +19,12 @@ data class ToneSpec(
 object ToneCatalog {
     const val VERSION = "v1"
     val all: List<ToneSpec> = listOf(
-        ToneSpec("emerald_orbit", "Emerald Orbit", "Clear glass melody · bright and balanced", ToneKind.RINGTONE, 8_400),
-        ToneSpec("aurora_keys", "Aurora Keys", "Warm keys · a gentle rising phrase", ToneKind.RINGTONE, 9_200),
-        ToneSpec("neon_cascade", "Neon Cascade", "Crisp plucked notes · lively and light", ToneKind.RINGTONE, 8_000),
-        ToneSpec("lunar_bell", "Lunar Bell", "Spacious soft bells · calm and clear", ToneKind.RINGTONE, 9_600),
-        ToneSpec("velvet_pulse", "Velvet Pulse", "Rounded double pulses · easy to notice", ToneKind.RINGTONE, 8_800),
+        ToneSpec("emerald_orbit", "Emerald Orbit", "Premium bright chime · clear and forward", ToneKind.RINGTONE, 8_400),
+        ToneSpec("aurora_keys", "Aurora Keys", "Warm flagship keys · bold and balanced", ToneKind.RINGTONE, 9_200),
+        ToneSpec("neon_cascade", "Neon Cascade", "Crisp melodic alert · lively and distinct", ToneKind.RINGTONE, 8_000),
+        ToneSpec("lunar_bell", "Lunar Bell", "Wide bell melody · detailed and present", ToneKind.RINGTONE, 9_600),
+        ToneSpec("velvet_pulse", "Velvet Pulse", "Prominent double pulse · smooth and clear", ToneKind.RINGTONE, 8_800),
+        ToneSpec("signature_chime", "Signature Chime", "Bright professional bell · standout alert", ToneKind.RINGTONE, 8_400),
         ToneSpec("mint_drop", "Mint Drop", "A short, soft glass drop", ToneKind.NOTIFICATION, 1_050),
         ToneSpec("glass_note", "Glass Note", "Two bright, clean notes", ToneKind.NOTIFICATION, 1_300),
         ToneSpec("orbit_ping", "Orbit Ping", "A smooth rising chime", ToneKind.NOTIFICATION, 1_500),
@@ -42,7 +43,7 @@ object ToneCatalog {
 object ToneComposer {
     const val SAMPLE_RATE = 24_000
     const val HEADER_BYTES = 44
-    private const val PEAK = .62
+    private const val PEAK = .84
     private enum class Voice { GLASS, KEYS, PLUCK, BELL, WARM }
     private data class Note(val at: Double, val midi: Int, val length: Double, val voice: Voice, val gain: Double = 1.0)
 
@@ -127,6 +128,10 @@ object ToneComposer {
                     phrase(start, listOf(76, 83), .22, .72, Voice.WARM)
                     add(Note(start + .50, 80, .80, Voice.KEYS, .45))
                 }
+            }
+            "signature_chime" -> {
+                phrase(.05, listOf(79, 83, 86, 91, 86, 83), .32, 1.12, Voice.GLASS, 1.0)
+                phrase(4.05, listOf(79, 86, 83, 91, 88, 86), .32, 1.12, Voice.BELL, 1.0)
             }
             "mint_drop" -> phrase(.05, listOf(88), .2, .80, Voice.GLASS)
             "glass_note" -> phrase(.05, listOf(79, 86), .22, .80, Voice.GLASS)
