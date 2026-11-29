@@ -42,7 +42,7 @@ object ToneCatalog {
 object ToneComposer {
     const val SAMPLE_RATE = 24_000
     const val HEADER_BYTES = 44
-    private const val PEAK = .84
+    private const val PEAK = .62
     private enum class Voice { GLASS, KEYS, PLUCK, BELL, WARM }
     private data class Note(val at: Double, val midi: Int, val length: Double, val voice: Voice, val gain: Double = 1.0)
 
@@ -93,7 +93,12 @@ object ToneComposer {
         output.put("WAVEfmt ".toByteArray(Charsets.US_ASCII)).putInt(16)
         output.putShort(1).putShort(1).putInt(SAMPLE_RATE).putInt(SAMPLE_RATE * 2).putShort(2).putShort(16)
         output.put("data".toByteArray(Charsets.US_ASCII)).putInt(samples.size * 2)
-        for (sample in samples) output.putShort((sample / maximum * PEAK * Short.MAX_VALUE).roundToInt().toShort())
+        for (sample in samples) {
+            // Raise low-level details gently while retaining the tested no-clipping peak.
+            val normalized = (sample / maximum).toDouble()
+            val enhanced = StrictMath.copySign(StrictMath.pow(abs(normalized), .86), normalized)
+            output.putShort((enhanced * PEAK * Short.MAX_VALUE).roundToInt().toShort())
+        }
         return output.array()
     }
 
