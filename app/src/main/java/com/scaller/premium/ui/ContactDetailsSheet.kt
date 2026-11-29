@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -84,20 +85,7 @@ fun ContactDetailsSheet(
                         modifier = Modifier.fillMaxWidth().testTag("contact-details-number:${entry.number}")) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(entry.number, style = MaterialTheme.typography.titleLarge)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                FilledTonalButton(onClick = { onCall(entry.number) }, enabled = !busy,
-                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("contact-details-call:${entry.number}")) {
-                                    SIcon(Symbol.PHONE, Modifier.size(18.dp))
-                                    Spacer(Modifier.width(7.dp))
-                                    Text("Call")
-                                }
-                                OutlinedButton(onClick = { onMessage(entry.number) }, enabled = !busy,
-                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("contact-details-message:${entry.number}")) {
-                                    SIcon(Symbol.MESSAGE, Modifier.size(18.dp))
-                                    Spacer(Modifier.width(7.dp))
-                                    Text("Message")
-                                }
-                            }
+                            ContactNumberActions(entry.number, busy, onCall, onMessage)
                         }
                     }
                 }
@@ -123,6 +111,41 @@ fun ContactDetailsSheet(
                 if (!errorMessage.isNullOrBlank()) Text(errorMessage, color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.fillMaxWidth().testTag("contact-details-error").semantics { liveRegion = LiveRegionMode.Polite })
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContactNumberActions(number: String, busy: Boolean, onCall: (String) -> Unit, onMessage: (String) -> Unit) {
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val callButton: @Composable (Modifier) -> Unit = { modifier ->
+            FilledTonalButton(onClick = { onCall(number) }, enabled = !busy,
+                modifier = modifier.heightIn(min = 48.dp).testTag("contact-details-call:$number")) {
+                SIcon(Symbol.PHONE, Modifier.size(18.dp))
+                Spacer(Modifier.width(7.dp))
+                Text("Call", maxLines = 1, softWrap = false)
+            }
+        }
+        val messageButton: @Composable (Modifier) -> Unit = { modifier ->
+            OutlinedButton(onClick = { onMessage(number) }, enabled = !busy,
+                modifier = modifier.heightIn(min = 48.dp).testTag("contact-details-message:$number")) {
+                SIcon(Symbol.MESSAGE, Modifier.size(18.dp))
+                Spacer(Modifier.width(7.dp))
+                Text("Message", maxLines = 1, softWrap = false,
+                    modifier = Modifier.testTag("contact-details-message-label:$number"))
+            }
+        }
+        if (fontScale >= 1.3f || maxWidth < 280.dp) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                callButton(Modifier.fillMaxWidth())
+                messageButton(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                callButton(Modifier.weight(1f))
+                messageButton(Modifier.weight(1f))
             }
         }
     }

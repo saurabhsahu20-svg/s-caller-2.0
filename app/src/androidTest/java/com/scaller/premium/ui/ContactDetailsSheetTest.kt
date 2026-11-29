@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -17,6 +18,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.scaller.premium.data.ContactEntry
@@ -109,6 +112,12 @@ class ContactDetailsSheetTest {
             compose.onNodeWithTag("contact-details-close").assertIsDisplayed().assertIsNotEnabled()
             compose.onNodeWithTag("contact-details-call:${selected.number}").performScrollTo().assertIsNotEnabled()
             compose.onNodeWithTag("contact-details-message:${selected.number}").performScrollTo().assertIsNotEnabled()
+            val messageLayouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithTag("contact-details-message-label:${selected.number}", useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> assertTrue(action(messageLayouts)) }
+            assertEquals("Read the actual displayed Message label", 1, messageLayouts.size)
+            assertEquals("The enlarged Message label stays on one line", 1, messageLayouts.single().lineCount)
+            assertTrue("The enlarged Message label fits without clipping", !messageLayouts.single().hasVisualOverflow)
             compose.onNodeWithTag("contact-details-edit").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
             compose.onNodeWithTag("contact-details-delete").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
             compose.runOnIdle {

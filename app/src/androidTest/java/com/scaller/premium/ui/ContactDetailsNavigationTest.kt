@@ -121,7 +121,9 @@ class ContactDetailsNavigationTest {
                     waitForTag("contact-delete-confirmation")
                     assertEquals(before, fixture.rows())
                     compose.onNodeWithTag("contact-delete-confirm").performClick()
-                    compose.waitUntil(10_000) { target.rawId !in fixture.rows() }
+                    // The app commits deletion asynchronously. Poll one provider query;
+                    // a multi-query metadata snapshot can straddle that commit.
+                    compose.waitUntil(10_000) { !fixture.containsRawContact(target.rawId) }
                     waitForTagToDisappear("contact-delete-confirmation")
                     waitForTagToDisappear("contact-details-sheet")
                     assertEquals("Only the selected contact may be deleted", before.filterKeys { it != target.rawId }, fixture.rows())
@@ -188,6 +190,16 @@ class ContactDetailsNavigationTest {
             assertTrue("The real provider must supply lookup identity", entries.all { !it.lookupKey.isNullOrBlank() })
             assertTrue("The real provider must supply update timestamps", entries.all { it.lastUpdatedTimestamp > 0 })
             return SeededContact(rawId, entries)
+        }
+
+        fun containsRawContact(rawId: Long): Boolean {
+            check(rawId in rawIds) { "Only an owned fixture ID may be queried" }
+            return checkNotNull(resolver.query(
+                ContactsContract.RawContacts.CONTENT_URI,
+                arrayOf(ContactsContract.RawContacts._ID),
+                "${ContactsContract.RawContacts._ID} = ? AND ${ContactsContract.RawContacts.DELETED} = 0",
+                arrayOf(rawId.toString()), null,
+            )).use { it.moveToFirst() }
         }
 
         fun rows(): Map<Long, SavedRow> = buildMap {
