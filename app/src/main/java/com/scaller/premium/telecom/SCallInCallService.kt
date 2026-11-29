@@ -1,9 +1,13 @@
 package com.scaller.premium.telecom
 
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
+import android.app.NotificationManager
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.OutcomeReceiver
 import android.os.PowerManager
 import android.telecom.Call
@@ -11,18 +15,25 @@ import android.telecom.CallAudioState
 import android.telecom.CallEndpoint
 import android.telecom.CallEndpointException
 import android.telecom.InCallService
+import android.telecom.TelecomManager
 import androidx.annotation.RequiresApi
 
 /** A genuine system-bound PSTN InCallService; the platform owns the call connection. */
 class SCallInCallService : InCallService() {
     private var endpoints: List<CallEndpoint> = emptyList()
     private var lastNonSpeakerId: String? = null
-    private var audioIsEarpiece = false
+    private var selectedOutput: AudioOutputType? = null
+    private var modernEndpointReceived = false
     private var proximityLock: PowerManager.WakeLock? = null
+    private var nearEarSensor: NearEarSensor? = null
     private var incomingFeatures: IncomingCallFeatures? = null
+    private val incomingUiHandler = Handler(Looper.getMainLooper())
+    private val incomingPresentationGate = IncomingPresentationGate()
+    private val pendingIncomingUi = mutableMapOf<String, Runnable>()
 
     override fun onCreate() {
         super.onCreate()
+        nearEarSensor = NearEarSensor(this)
         incomingFeatures = IncomingCallFeatures(this)
         CallController.attach(this)
     }
@@ -35,7 +46,11 @@ class SCallInCallService : InCallService() {
     override fun onUnbind(intent: Intent): Boolean {
         CallController.onServiceUnbound(this)
         incomingFeatures?.pause()
-        releaseProximity()
+        cancelIncomingPresentations()
+        nearEarSensor?.setEnabled(false)
+        releaseProximity(waitForFar = false)
+        selectedOutput = null
+        modernEndpointReceived = false
         return super.onUnbind(intent)
     }
 
@@ -72,6 +87,7 @@ class SCallInCallService : InCallService() {
 
     internal fun updateIncomingFeatures(calls: List<CallInfo>) {
         incomingFeatures?.update(calls)
+        updateIncomingPresentation(calls)
     }
 
     internal fun prepareToFinishRinging(id: String) {
@@ -82,15 +98,10 @@ class SCallInCallService : InCallService() {
     @Suppress("DEPRECATION")
     override fun onCallAudioStateChanged(audioState: CallAudioState) {
         super.onCallAudioStateChanged(audioState)
-        if (Build.VERSION.SDK_INT < 34) {
-            CallController.updateAudio(
-                muted = audioState.isMuted,
-                speaker = audioState.route == CallAudioState.ROUTE_SPEAKER,
-                canUseSpeaker = audioState.supportedRouteMask and CallAudioState.ROUTE_SPEAKER != 0,
-            )
-            CallController.updateAvailableAudioOutputs(legacyOutputs(audioState.supportedRouteMask))
-            CallController.updateSelectedAudioOutput(legacyId(audioState.route))
-            audioIsEarpiece = audioState.route == CallAudioState.ROUTE_EARPIECE
+        // Some OEMs deliver this initial route before the API34 endpoint callback.
+        // Keep it as a fallback until an actual modern endpoint is observed.
+        if (!modernEndpointReceived) {
+            updateLegacyAudio(audioState)
             updateProximity()
         }
     }
@@ -98,12 +109,46 @@ class SCallInCallService : InCallService() {
     @RequiresApi(34)
     override fun onCallEndpointChanged(callEndpoint: CallEndpoint) {
         super.onCallEndpointChanged(callEndpoint)
+        updateEndpoint(callEndpoint)
+        updateProximity()
+    }
+
+    @RequiresApi(34)
+    private fun updateEndpoint(callEndpoint: CallEndpoint) {
+        modernEndpointReceived = true
         val speaker = callEndpoint.endpointType == CallEndpoint.TYPE_SPEAKER
         if (!speaker) lastNonSpeakerId = callEndpoint.identifier.toString()
         CallController.updateAudio(speaker = speaker)
         CallController.updateSelectedAudioOutput(callEndpoint.identifier.toString())
-        audioIsEarpiece = callEndpoint.endpointType == CallEndpoint.TYPE_EARPIECE
-        updateProximity()
+        selectedOutput = endpointOutput(callEndpoint).type
+    }
+
+    @Suppress("DEPRECATION")
+    private fun updateLegacyAudio(audioState: CallAudioState) {
+        CallController.updateAudio(
+            muted = audioState.isMuted,
+            speaker = audioState.route == CallAudioState.ROUTE_SPEAKER,
+            canUseSpeaker = audioState.supportedRouteMask and CallAudioState.ROUTE_SPEAKER != 0,
+        )
+        CallController.updateAvailableAudioOutputs(legacyOutputs(audioState.supportedRouteMask))
+        CallController.updateSelectedAudioOutput(legacyId(audioState.route))
+        selectedOutput = when (audioState.route) {
+            CallAudioState.ROUTE_EARPIECE -> AudioOutputType.EARPIECE
+            CallAudioState.ROUTE_SPEAKER -> AudioOutputType.SPEAKER
+            CallAudioState.ROUTE_WIRED_HEADSET -> AudioOutputType.WIRED_HEADSET
+            CallAudioState.ROUTE_BLUETOOTH -> AudioOutputType.BLUETOOTH
+            else -> AudioOutputType.OTHER
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun initializeAudioRoute() {
+        // A cached route can already exist when the first call is delivered.
+        if (modernEndpointReceived || (Build.VERSION.SDK_INT < 34 && selectedOutput != null)) return
+        try {
+            if (Build.VERSION.SDK_INT >= 34) currentCallEndpoint?.let(::updateEndpoint)
+            if (selectedOutput == null) callAudioState?.let(::updateLegacyAudio)
+        } catch (_: RuntimeException) { /* A later real route callback will retry protection. */ }
     }
 
     @RequiresApi(34)
@@ -223,10 +268,54 @@ class SCallInCallService : InCallService() {
         catch (_: IllegalStateException) { /* Do not loop background activity launches. */ }
     }
 
+    private fun updateIncomingPresentation(calls: List<CallInfo>) {
+        val ringing = calls.filter { it.state == CallStatus.RINGING }.mapTo(mutableSetOf()) { it.id }
+        (pendingIncomingUi.keys - ringing).forEach { id ->
+            pendingIncomingUi.remove(id)?.let(incomingUiHandler::removeCallbacks)
+        }
+        incomingPresentationGate.newRingingIds(calls).forEach { id ->
+            if (!canSupplementIncomingPresentation()) return@forEach
+            // FSI remains the normal entry point. One delayed Telecom-bound attempt
+            // covers OEM notification presentation delays without a retry/launch loop.
+            val action = Runnable {
+                pendingIncomingUi.remove(id)
+                if (CallController.state.value.calls.any { it.id == id && it.state == CallStatus.RINGING } &&
+                    canSupplementIncomingPresentation()) showCall(id)
+            }
+            pendingIncomingUi[id] = action
+            incomingUiHandler.postDelayed(action, 750L)
+        }
+    }
+
+    private fun canSupplementIncomingPresentation(): Boolean = try {
+        val manager = getSystemService(NotificationManager::class.java)
+        val power = getSystemService(PowerManager::class.java)
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        allowLockedIncomingPresentation(
+            defaultPhone = getSystemService(TelecomManager::class.java)?.defaultDialerPackage == packageName,
+            notificationsAllowed = manager?.areNotificationsEnabled() == true,
+            highImportance = (manager?.getNotificationChannel(CallNotifications.INCOMING_CHANNEL_ID)?.importance ?: 0) >= NotificationManager.IMPORTANCE_HIGH,
+            fullScreenAllowed = Build.VERSION.SDK_INT < 34 || manager?.canUseFullScreenIntent() == true,
+            // Let the platform notification path alone apply DND/contact exceptions.
+            interruptionsAllowed = manager?.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL,
+            lockedOrScreenOff = keyguard?.isKeyguardLocked == true || power?.isInteractive == false,
+            alreadyVisible = CallScreenPresence.isVisible(),
+        )
+    } catch (_: RuntimeException) { false }
+
+    private fun cancelIncomingPresentations() {
+        pendingIncomingUi.values.forEach(incomingUiHandler::removeCallbacks)
+        pendingIncomingUi.clear()
+        incomingPresentationGate.clear()
+    }
+
     /** Only actual earpiece audio may blank the screen near the user's ear. */
     @SuppressLint("WakelockTimeout")
     internal fun updateProximity() {
-        val needed = audioIsEarpiece && CallController.state.value.calls.any { it.state == CallStatus.ACTIVE }
+        initializeAudioRoute()
+        val calls = CallController.state.value.calls
+        val needed = needsNearEarProtection(calls, selectedOutput)
+        nearEarSensor?.setEnabled(needed)
         try {
             if (needed) {
                 val power = getSystemService(PowerManager::class.java) ?: return
@@ -236,7 +325,7 @@ class SCallInCallService : InCallService() {
                 // This lock does not keep the CPU awake; call state and real audio-route
                 // callbacks release it on Hold, route switch, disconnect, or service teardown.
                 if (!lock.isHeld) lock.acquire()
-            } else releaseProximity(waitForFar = audioIsEarpiece)
+            } else releaseProximity(waitForFar = calls.any { it.state == CallStatus.HOLDING } && selectedOutput == AudioOutputType.EARPIECE)
         } catch (_: SecurityException) { /* Basic calling remains available if an OEM denies proximity control. */ }
     }
 
@@ -247,11 +336,15 @@ class SCallInCallService : InCallService() {
     }
 
     override fun onDestroy() {
+        cancelIncomingPresentations()
         incomingFeatures?.close()
         incomingFeatures = null
-        releaseProximity()
+        nearEarSensor?.close()
+        nearEarSensor = null
+        releaseProximity(waitForFar = false)
         proximityLock = null
-        audioIsEarpiece = false
+        selectedOutput = null
+        modernEndpointReceived = false
         CallController.detach(this)
         endpoints = emptyList()
         super.onDestroy()

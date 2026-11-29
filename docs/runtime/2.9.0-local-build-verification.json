@@ -1,0 +1,91 @@
+{
+  "version": "2.9.0-preview",
+  "verification_scope": "local signed preview; new native/emulator runtime tests not executed",
+  "base_commit": "1fe318f4a46bdd812006dfbc1e4f5d201fb91d6a",
+  "reviewed_source_tree": "4e9bc6c717298162e5e8c19f72a0d1da921d7c57",
+  "build_tasks": [
+    "assembleDebug",
+    "assembleDebugAndroidTest",
+    "testDebugUnitTest",
+    "lintDebug"
+  ],
+  "build_result": "successful",
+  "unit_test_summary": {
+    "tests": 154,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "unit_test_suites": 20,
+  "python_tests": {
+    "passed": 28,
+    "failed": 0
+  },
+  "lint_issues": {
+    "Fatal": 0,
+    "Error": 0,
+    "Warning": 25
+  },
+  "apk_identity": {
+    "built_sha256": "33f5081303c1ee92488ed1370492a25e862e86b888f806c825f864b3ea66bce4",
+    "filename": "S-Caller-Premium-2.9.0-preview.apk",
+    "size_bytes": 11775779,
+    "sha256": "1438a78866e18f223539f12cc3f6e32d5726aede50b5c212088ea872275070cb",
+    "certificate_sha256": "bb734212d7dc70253bc443a460969797cd987938287fbb14ada19d5f2471a92f",
+    "signature_schemes": [
+      "v2",
+      "v3"
+    ],
+    "package": "com.scaller.premium.preview",
+    "version_name": "2.9.0-preview",
+    "version_code": 20900,
+    "min_sdk": 26,
+    "target_sdk": 37,
+    "byte_identical_non_meta_inf_entries": 70,
+    "icon_packaged_entry": "res/drawable-nodpi-v4/s_caller_icon_foreground.jpg",
+    "icon_sha256": "df423e57ca45dbe9cae3e1c7921405634e1bc2350f6dd2553c6d87ad7726d0b1",
+    "icon_matches_original_upload_bytes": true
+  },
+  "native_runtime": {
+    "api26": "not_run",
+    "api37": "not_run",
+    "physical_motorola": "not_run"
+  },
+  "source_publication": "blocked_by_automatic_approval_review; no source upload or remote commit succeeded",
+  "source_file_sha256": {
+    ".github/workflows/android.yml": "5e7ebb5ee63763e21244cdd813ab039e2f21a10c45804e7861343b94839a4547",
+    "app/build.gradle.kts": "1168f3e9e2cf506e87a39967a1fb3e28ea35b033f168463355099cd44da7e2aa",
+    "app/src/androidTest/java/com/scaller/premium/audio/ToneProviderTest.kt": "442c896d1e02f347673848bc67ce19299bb78362dae48f200e5071e6c7c8a51d",
+    "app/src/androidTest/java/com/scaller/premium/setup/NetworkSettingsIntentTest.kt": "b445eafb0a5af3bfba2ba4c66577d50b3693022071c67c3d5474d0b8497211c7",
+    "app/src/androidTest/java/com/scaller/premium/ui/CallTouchProtectionTest.kt": "cbdc7a40652031edbd3b448777d26c40bb3431caaecb4c1dc586c7584d773758",
+    "app/src/androidTest/java/com/scaller/premium/ui/DialerNumberSwipeTest.kt": "173a051794a30162de823bf6dfc73eb6cd71495ab1a46bdb07295633b1a64a7c",
+    "app/src/androidTest/java/com/scaller/premium/ui/NetworkSimSettingsTest.kt": "3e29ad4287ed34270f4a0c4d1a2704818a7f5ac8b4b8d16fc593fe47dfd5df63",
+    "app/src/androidTest/java/com/scaller/premium/ui/SwipeActionRowTest.kt": "cacbc5cd0fc76abf4042f1ebe807e4b3e7a370060604ac4d98d2084fdf0f3631",
+    "app/src/androidTest/java/com/scaller/premium/ui/ToneSettingsTest.kt": "137a4693bda90d27685e94116d0323bbaa9093c0a64143592904304930ef374d",
+    "app/src/main/AndroidManifest.xml": "d68d7ac671fb15431ba217bdbd5663f3fb0e685b7ad981e37eb241f303939b3b",
+    "app/src/main/java/com/scaller/premium/CallActivity.kt": "75d3ecbf6be85dd39b3010b492db00bd0994ed3d030f6f2b76da447cd2a793bf",
+    "app/src/main/java/com/scaller/premium/MainActivity.kt": "e831566d7301fcffad20f7ae8c9afcf57ec8abac5b4b366d51828e87d8f89278",
+    "app/src/main/java/com/scaller/premium/audio/ToneActions.kt": "f5f8c5d1d443586e68a768c13ca1847e9e227f2c1128535a4aa656d047861aaa",
+    "app/src/main/java/com/scaller/premium/audio/ToneCatalog.kt": "0fffd231166bea95437bceae30d565bb063a198f2da18cb0781808e54f2d02ee",
+    "app/src/main/java/com/scaller/premium/audio/ToneProvider.kt": "968dd9babdd0258600ab294a9dc2c2c6e5b2ff5833cd9f4941ada175e98c8f31",
+    "app/src/main/java/com/scaller/premium/data/NetworkSimDefaults.kt": "07088d3c33a30e91ccb8ce5f95a7f5b8fe28a05b06d12a53bf65cbf3a31649d7",
+    "app/src/main/java/com/scaller/premium/setup/DeviceAccess.kt": "1a3ccb0e726affea7f8774d8388030ee918e214d15d85aa77ed3a7508a80f9ae",
+    "app/src/main/java/com/scaller/premium/telecom/CallProtectionPolicy.kt": "100693d4c2d2f885ec3d0b1cace187f6f87bd2b1e1d893730c5a119ffa648212",
+    "app/src/main/java/com/scaller/premium/telecom/CallTouchProtection.kt": "89eed3b3118b240aa3370c906e6a683b19d28f0edca378ff6d19b7bf442f553c",
+    "app/src/main/java/com/scaller/premium/telecom/SCallInCallService.kt": "ba5b56fe1b1a97cccb632cf2a6bd2dc8443ee8188183e42583fd8fc40a576b76",
+    "app/src/main/java/com/scaller/premium/ui/CallPhotoPresentation.kt": "e92778dea5f3aa47ef9819cf90c841fd0425804fdcfa25c2597455b733f38a1f",
+    "app/src/main/java/com/scaller/premium/ui/CallTouchShield.kt": "50f7221961cb4f6cf6b591317cbaa6cf50807b7c4e8423347f6a2aef42f6057c",
+    "app/src/main/java/com/scaller/premium/ui/DialerKeypad.kt": "8507a67405fe8943cc38bc4c1c1a7b42276c115302efe5ba57e255d23581b23b",
+    "app/src/main/java/com/scaller/premium/ui/DialerNumberCard.kt": "c8741e06ed417b9c46ecc46d5d245547eacebce5daa971ea4bbe5d5fd453c4be",
+    "app/src/main/java/com/scaller/premium/ui/NetworkSimSettings.kt": "5edbb5e1e7f52f132b831613bb4afae38945f891d1eed9f8c5bc3bec812cbba4",
+    "app/src/main/java/com/scaller/premium/ui/SettingsScreen.kt": "c8cc4a0bc802d047386658341830eb63c5e9e4e9f2d6df9710a4517b525444d3",
+    "app/src/main/java/com/scaller/premium/ui/SwipeActionRow.kt": "0608d23e18287b076d1aa6e606d09452cfe88aa11949ccf5e28a37099921f7d8",
+    "app/src/main/java/com/scaller/premium/ui/ToneSettings.kt": "96220593afb873c333c603dc64746d8aa5f343857ea247abbce6b90b007f5a2e",
+    "app/src/test/java/com/scaller/premium/audio/ToneComposerTest.kt": "aa7a9a50ec3af437aafd03dd27f1641714fc6696d0205dae9a22f3fd60384875",
+    "app/src/test/java/com/scaller/premium/data/NetworkSimDefaultsTest.kt": "51833566f144618eed25a7dc09b7968abc730da33c0154041419b75ae8f13674",
+    "app/src/test/java/com/scaller/premium/telecom/CallProtectionPolicyTest.kt": "8862c0c9bd298d1ec5a15cb53568230fac94c0b84ce8060ee3dbbf77541e55f5",
+    "scripts/emulator_smoke.py": "11f2ce334e932efcf7666b60f3844ee92a7f9448fbf4e866017de8f9d702fd00",
+    "scripts/run_instrumentation.py": "b2d5482506a6226018ec250ff25f4da5481230d6083fc782baa2f8fb37bf7513",
+    "scripts/test_emulator_smoke.py": "abb98f244506767d49d87ded4ed396df32296f3aa90a2c00016781dc9fc7e0c9"
+  }
+}

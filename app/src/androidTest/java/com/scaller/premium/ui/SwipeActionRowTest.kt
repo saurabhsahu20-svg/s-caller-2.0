@@ -46,10 +46,11 @@ class SwipeActionRowTest {
 
     private val calls = AtomicInteger()
     private val messages = AtomicInteger()
+    private val taps = AtomicInteger()
     private lateinit var parentScroll: ScrollState
 
     @Composable
-    private fun TestRow(enabled: Boolean, swipeEnabled: Boolean, withButtons: Boolean) {
+    private fun TestRow(enabled: Boolean, swipeEnabled: Boolean, withButtons: Boolean, messageEnabled: Boolean, withTap: Boolean) {
         SwipeActionRow(
             label = LABEL,
             onCall = { calls.incrementAndGet() },
@@ -57,6 +58,8 @@ class SwipeActionRowTest {
             modifier = Modifier.width(320.dp).testTag(ROW),
             enabled = enabled,
             swipeEnabled = swipeEnabled,
+            messageEnabled = messageEnabled,
+            onTap = if (withTap) ({ taps.incrementAndGet(); Unit }) else null,
         ) {
             Box(
                 Modifier.fillMaxWidth().height(96.dp).testTag(CONTENT),
@@ -81,6 +84,8 @@ class SwipeActionRowTest {
         scrollable: Boolean = false,
         swipeEnabled: Boolean = true,
         withButtons: Boolean = false,
+        messageEnabled: Boolean = true,
+        withTap: Boolean = false,
     ) {
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
@@ -89,11 +94,11 @@ class SwipeActionRowTest {
                         if (scrollable) {
                             parentScroll = rememberScrollState()
                             Column(Modifier.width(320.dp).height(280.dp).verticalScroll(parentScroll)) {
-                                TestRow(enabled, swipeEnabled, withButtons)
+                                TestRow(enabled, swipeEnabled, withButtons, messageEnabled, withTap)
                                 Spacer(Modifier.height(640.dp))
                             }
                         } else {
-                            TestRow(enabled, swipeEnabled, withButtons)
+                            TestRow(enabled, swipeEnabled, withButtons, messageEnabled, withTap)
                         }
                     }
                 }
@@ -154,6 +159,27 @@ class SwipeActionRowTest {
         swipeLeft()
         assertCounts(1, 2)
         assertRebounded(original)
+    }
+
+    @Test
+    fun disabledMessageDirectionHasNoFeedbackOrAction_andDoesNotBecomeATap() {
+        showRow(messageEnabled = false)
+        val original = contentBounds()
+        val actions = compose.onNodeWithTag(ROW).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertEquals(listOf("Call $LABEL"), actions.map { it.label })
+        compose.onNodeWithTag(ROW).performTouchInput {
+            down(Offset(width * .8f, centerY))
+            moveTo(Offset(width * .2f, centerY), delayMillis = 300)
+        }
+        assertCounts(0, 0)
+        assertRebounded(original) // A disabled left action does not reveal Message.
+        compose.onNodeWithTag(ROW).performTouchInput { up() }
+        assertCounts(0, 0) // In particular, finger-up must not invoke tap-to-call.
+        swipeRight()
+        assertCounts(1, 0)
+        assertRebounded(original)
+        compose.onNodeWithTag(ROW).performTouchInput { click() }
+        assertCounts(2, 0)
     }
 
     @Test
@@ -243,6 +269,20 @@ class SwipeActionRowTest {
         swipeRight()
         swipeLeft()
         compose.onNodeWithTag(ROW).performTouchInput { click() }
+        assertCounts(0, 0)
+    }
+
+    @Test
+    fun unavailableNumberKeepsExplicitTap_withoutTurningHorizontalDragsIntoTaps() {
+        showRow(enabled = false, withTap = true)
+        val original = contentBounds()
+        swipeRight()
+        swipeLeft()
+        assertCounts(0, 0)
+        compose.runOnIdle { assertEquals(0, taps.get()) }
+        assertRebounded(original)
+        compose.onNodeWithTag(ROW).performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1, taps.get()) }
         assertCounts(0, 0)
     }
 

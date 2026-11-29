@@ -34,6 +34,9 @@ PREVIEWS = (
     "feature-contact-details-navigation.png", "feature-contact-delete-navigation.png",
     "feature-history-group-delete-confirmation.png", "feature-history-group-menu-failure.png",
     "feature-history-details.png", "feature-incoming-slider.png", "feature-calling-sim-picker.png",
+    "feature-keypad-number-swipe-call.png", "feature-keypad-number-swipe-message.png",
+    "feature-keypad-number-swipe-large-text.png", "feature-sms-data-sim-settings.png",
+    "feature-call-touch-lock.png", "feature-call-near-ear-guard.png",
 )
 
 
@@ -58,7 +61,7 @@ def main() -> int:
         "runner": RUNNER,
         "serial": SERIAL,
         "android_sdk": shell("getprop", "ro.build.version.sdk"),
-        "scope": "Gestures, searched contact actions, contact details and confirmed deletion of owned synthetic contact fixtures, navigation, preferences, local call-photo decoding/presentation, installed icon, history selection, exact-ID deletion of synthetic call-log fixtures, multi-call control callbacks and intercepted composer/editor intents; no real calls or messages are sent",
+        "scope": "Typed-number and contact gestures, touch shields and guarded call callbacks, original-tone playback/default URI provider checks with restored system sounds, SMS/data SIM summaries and settings intents, contact details and confirmed deletion of owned synthetic fixtures, navigation, preferences, call-photo presentation, installed icon, history selection and exact-ID deletion, multi-call controls and intercepted external intents; no real calls or messages are sent",
     }
     output = ""
     previews_cleared = False
@@ -100,6 +103,14 @@ def main() -> int:
                 raise RuntimeError("The disposable emulator did not grant " + permission)
         summary["synthetic_call_log_access"] = "default phone app with READ_CALL_LOG and WRITE_CALL_LOG"
         summary["synthetic_contact_access"] = "READ_CONTACTS and WRITE_CONTACTS; fixture tests only delete their own returned IDs"
+        # Only this guarded, disposable owner-user emulator is changed. Tone
+        # regressions restore the previous ringtone/notification URIs in finally.
+        shell("appops", "set", PACKAGE, "WRITE_SETTINGS", "allow")
+        write_settings = shell("appops", "get", PACKAGE, "WRITE_SETTINGS")
+        if not re.search(r"WRITE_SETTINGS:\s*allow\b", write_settings):
+            raise RuntimeError("The disposable emulator did not allow tone-setting verification")
+        (args.output / "tone-settings-access.txt").write_text(write_settings, encoding="utf-8")
+        summary["tone_settings_access"] = "WRITE_SETTINGS app-op granted on disposable emulator; tests restore previous sound defaults"
         shell("input", "keyevent", "KEYCODE_WAKEUP")
         shell("wm", "dismiss-keyguard")
         shell("run-as", PACKAGE, "rm", "-f", *("files/qa/" + name for name in PREVIEWS))

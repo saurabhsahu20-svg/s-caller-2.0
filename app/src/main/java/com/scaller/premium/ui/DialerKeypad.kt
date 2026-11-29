@@ -72,6 +72,7 @@ fun DialerKeypad(
     onRedial: () -> Unit = {},
     redialAvailable: Boolean = false,
     keypadHaptics: Boolean = true,
+    swipeEnabled: Boolean = true,
 ) {
     val focus = LocalFocusManager.current
     val view = LocalView.current
@@ -141,32 +142,17 @@ fun DialerKeypad(
             Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // The custom keypad owns normal entry. Editing/pasting uses a separate
-            // dialog, keeping a second keyboard from resizing the live dialpad.
-            OutlinedTextField(
-                value = number,
-                onValueChange = {},
-                readOnly = true,
-                modifier = Modifier.fillMaxWidth().height(numberHeight).testTag("dialer-number"),
-                label = { Text("Phone number", style = MaterialTheme.typography.labelSmall) },
-                placeholder = { Text("Enter a number", style = MaterialTheme.typography.titleMedium) },
-                textStyle = MaterialTheme.typography.headlineMedium.copy(textAlign = TextAlign.Center, letterSpacing = .5.sp),
-                singleLine = true,
-                shape = RoundedCornerShape(24.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = colors.surface,
-                    unfocusedContainerColor = colors.surface,
-                    focusedBorderColor = colors.primary,
-                    unfocusedBorderColor = colors.outlineVariant,
-                ),
-                leadingIcon = {
-                    IconButton(onClick = { changeNumber("") }, enabled = number.isNotEmpty()) {
-                        SIcon(Symbol.CLOSE, description = "Clear number")
-                    }
-                },
-                trailingIcon = {
-                    TextButton(onClick = ::editNumber, modifier = Modifier.semantics { contentDescription = "Edit phone number" }) { Text("Edit") }
-                },
+            // A read-only text editor would compete with horizontal swipes for
+            // selection/scrolling. The display is a gesture card; full editing and
+            // pasting stay in the separate dialog, away from the fixed dialpad.
+            DialerNumberCard(
+                number = number,
+                height = numberHeight,
+                swipeEnabled = swipeEnabled,
+                onCall = { focus.clearFocus(); onCall() },
+                onMessage = { focus.clearFocus(); onMessage() },
+                onClear = { changeNumber("") },
+                onEdit = ::editNumber,
             )
             Row(
                 Modifier.fillMaxWidth().height(48.dp),

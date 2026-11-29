@@ -137,6 +137,8 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     var speedDialAssignments by remember { mutableStateOf(speedDialPreferences.load()) }
     var speedDialVisible by rememberSaveable { mutableStateOf(false) }
     var speedDialInitialSlot by rememberSaveable { mutableStateOf<Int?>(null) }
+    var toneSettingsVisible by rememberSaveable { mutableStateOf(false) }
+    var networkSimDefaults by remember { mutableStateOf(NetworkSimDefaults()) }
     DisposableEffect(preferences, speedDialPreferences) {
         val observer = preferences.observe { speedDialAssignments = speedDialPreferences.load() }
         onDispose { observer.close() }
@@ -614,6 +616,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             invalidateOutgoingRequest()
             accountPickerVisible = false
             speedDialVisible = false
+            toneSettingsVisible = false
             searchOpen = false
             search = ""
             contactDeleteGeneration++
@@ -629,6 +632,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     }
     LaunchedEffect(refresh, access.calling, access.defaultPhone, phoneStateAllowed) {
         accounts = withContext(Dispatchers.IO) { DialerActions.availableAccounts(context) }
+        networkSimDefaults = withContext(Dispatchers.IO) { NetworkSimDefaults.read(context) }
     }
     LaunchedEffect(settings.callingSim) {
         // Changing a saved SIM never authorizes an already-pending call.
@@ -761,6 +765,14 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         },
         confirmButton = { TextButton(onClick = ::confirmDelete, enabled = !deletingHistory && !loading && dataError == null) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = ::cancelDelete, enabled = !deletingHistory) { Text("Cancel") } },
+    )
+
+    if (toneSettingsVisible) ToneSettingsSheet(
+        callInProgress = callState.calls.isNotEmpty(),
+        onDismiss = { toneSettingsVisible = false },
+        onMessageAppSettings = {
+            openMessageAppNotificationSettings(context).onFailure { message(it.message ?: "Messages settings could not be opened.") }
+        },
     )
 
     if (speedDialVisible) SpeedDialSettingsSheet(
@@ -945,6 +957,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                             else message("Allow call history to use your last outgoing number.")
                         },
                         redialAvailable = lastOutgoing != null, keypadHaptics = settings.keypadHaptics,
+                        swipeEnabled = settings.swipeEnabled,
                     )
                 }
                 Destination.SETTINGS -> SettingsScreen(access, settings, preferences, audioCapabilities,
@@ -964,6 +977,10 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                     onPhoneStatePermission = { permissionRequest.launch(arrayOf(Manifest.permission.READ_PHONE_STATE)) },
                     onChooseCallingSim = ::chooseAccount,
                     onManageSpeedDial = { manageSpeedDial() }, speedDialCount = speedDialAssignments.size,
+                    networkSimDefaults = networkSimDefaults,
+                    onSmsSim = { openSimNetworkSettings(context).onFailure { message(it.message ?: "Open your phone's SIM settings to choose the SMS SIM.") } },
+                    onDataSim = { openSimNetworkSettings(context).onFailure { message(it.message ?: "Open your phone's SIM settings to choose the mobile data SIM.") } },
+                    onManageTones = { invalidateOutgoingRequest(); clearEditorFocus(); toneSettingsVisible = true },
                 )
                 else -> {
                     val contactsPage = destination != Destination.RECENTS

@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 
 from emulator_smoke import (CheckFailure, Harness, OUTGOING_NUMBER, PACKAGE, TELEPHONY_SERVICE,
                             matches_test_handle, parse_live_calls, visible_exact_number, incoming_slider,
-                            labelled_text_field, main_keypad_visible)
+                            labelled_text_field, main_keypad_visible, parse_proximity_power_state)
 
 
 # Actual CallsManager.mCalls line from API 37 run 46017194627. The same call is
@@ -156,6 +156,39 @@ class LiveTelecomParserTest(unittest.TestCase):
         for handle in ("tel:*********02", "tel:***01", "tel:**********1", "tel:***********", "tel:25551230001", "null"):
             with self.subTest(handle=handle):
                 self.assertFalse(matches_test_handle(handle, "15551230001"))
+
+
+class ProximityPowerOracleTest(unittest.TestCase):
+    def test_live_proximity_lock_and_current_near_state_are_both_required(self):
+        power = (
+            "POWER MANAGER\n  mProximityPositive=true\n\nWake Locks: size=2\n"
+            "  PARTIAL_WAKE_LOCK 'AudioMix' ACQ=-1s (uid=1041)\n"
+            "  PROXIMITY_SCREEN_OFF_WAKE_LOCK 'SCaller:InCallProximity' ACQ=-2s (uid=10093)\n\n"
+            "Suspend Blockers: size=1\n  PowerManagerService.Display: ref count=1\n"
+        )
+        self.assertEqual({"near": True, "app_proximity_lock_held": True}, parse_proximity_power_state(power))
+        self.assertEqual({"near": False, "app_proximity_lock_held": True},
+                         parse_proximity_power_state(power.replace("mProximityPositive=true", "mProximityPositive=false")))
+        self.assertFalse(parse_proximity_power_state(power.replace("'SCaller:InCallProximity'", "'OtherApp:Proximity'"))["app_proximity_lock_held"])
+
+    def test_missing_ambiguous_and_historical_power_evidence_cannot_establish_protection(self):
+        absent = "  mProximityPositive=false\nWake Locks: size=0\n\nSuspend Blockers: size=0\n"
+        historical = absent + "History:\n  PROXIMITY_SCREEN_OFF_WAKE_LOCK 'SCaller:InCallProximity' ACQ=-2s\n"
+        self.assertEqual({"near": False, "app_proximity_lock_held": False}, parse_proximity_power_state(historical))
+        for invalid in ("", absent.replace("Wake Locks: size=0", "History:"),
+                        absent + "  mProximityPositive=true\n", absent.replace("false", "unknown")):
+            with self.subTest(invalid=invalid), self.assertRaises(CheckFailure):
+                parse_proximity_power_state(invalid)
+
+    def test_active_call_touch_case_never_runs_on_unguarded_or_physical_devices(self):
+        with TemporaryDirectory() as temporary:
+            for serial, guarded in (("emulator-5554", False), ("physical-device", True), ("emulator-5556", True)):
+                with self.subTest(serial=serial, guarded=guarded):
+                    harness = Harness(serial, Path(temporary), "adb")
+                    harness.guard_passed = guarded
+                    with mock.patch.object(harness, "shell") as shell, self.assertRaises(CheckFailure):
+                        harness.run_call_touch_protection_case("15551230001")
+                    shell.assert_not_called()
 
 
 class OutgoingFixtureBoundaryTest(unittest.TestCase):

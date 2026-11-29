@@ -60,11 +60,13 @@ fun SwipeActionRow(
     swipeEnabled: Boolean = true,
     onTap: (() -> Unit)? = null,
     onTapLabel: String? = null,
+    messageEnabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val currentOnCall by rememberUpdatedState(onCall)
     val currentOnMessage by rememberUpdatedState(onMessage)
     val currentOnTap by rememberUpdatedState(onTap)
+    val hasTapAction = onTap != null
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val minimumThreshold = with(density) { 96.dp.toPx() }
@@ -76,7 +78,7 @@ fun SwipeActionRow(
         .coerceAtMost(widthPx * .6f)
     val maximumOffset = widthPx * .6f
     val offset by animateFloatAsState(
-        targetValue = if (dragging) dragDistance.coerceIn(-maximumOffset, maximumOffset) else 0f,
+        targetValue = if (dragging) dragDistance.coerceIn(if (messageEnabled) -maximumOffset else 0f, maximumOffset) else 0f,
         animationSpec = if (dragging) snap() else spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium,
@@ -88,27 +90,28 @@ fun SwipeActionRow(
         modifier.fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .onSizeChanged { widthPx = it.width }
-            .pointerInput(enabled, swipeEnabled, widthPx, minimumThreshold, maximumThreshold) {
-                if (!enabled || widthPx == 0) return@pointerInput
+            .pointerInput(enabled, swipeEnabled, messageEnabled, hasTapAction, widthPx, minimumThreshold, maximumThreshold) {
+                if (widthPx == 0 || (!enabled && !hasTapAction)) return@pointerInput
                 var armedDirection = 0
                 try {
                     detectHorizontalDragGestures(
                         onDragStart = {
                             dragDistance = 0f
-                            dragging = swipeEnabled
+                            dragging = enabled && swipeEnabled
                             armedDirection = 0
                         },
                         onHorizontalDrag = { change, amount ->
                             change.consume()
-                            // Even with the shortcut switched off, consume a horizontal
-                            // drag after slop so its release cannot become a row tap/call.
-                            if (!swipeEnabled) return@detectHorizontalDragGestures
+                            // A disabled shortcut or unavailable number can still have
+                            // an edit/details tap. Consume its horizontal drag after
+                            // slop so finger-up cannot become that unrelated tap.
+                            if (!enabled || !swipeEnabled) return@detectHorizontalDragGestures
                             // Keep the true distance even when the drawing reaches its limit,
                             // so pulling back to the origin always cancels the pending action.
                             dragDistance += amount
                             val nextDirection = when {
                                 dragDistance >= threshold -> 1
-                                dragDistance <= -threshold -> -1
+                                messageEnabled && dragDistance <= -threshold -> -1
                                 else -> 0
                             }
                             if (nextDirection != 0 && nextDirection != armedDirection) {
@@ -118,8 +121,8 @@ fun SwipeActionRow(
                         },
                         onDragEnd = {
                             val completedDirection = when {
-                                dragDistance >= threshold -> 1
-                                dragDistance <= -threshold -> -1
+                                enabled && swipeEnabled && dragDistance >= threshold -> 1
+                                enabled && swipeEnabled && messageEnabled && dragDistance <= -threshold -> -1
                                 else -> 0
                             }
                             dragDistance = 0f
@@ -143,10 +146,10 @@ fun SwipeActionRow(
                 }
             }
             .semantics {
-                if (enabled) customActions = listOf(
-                    CustomAccessibilityAction("Call $label") { currentOnCall(); true },
-                    CustomAccessibilityAction("Message $label") { currentOnMessage(); true },
-                )
+                if (enabled) customActions = buildList {
+                    add(CustomAccessibilityAction("Call $label") { currentOnCall(); true })
+                    if (messageEnabled) add(CustomAccessibilityAction("Message $label") { currentOnMessage(); true })
+                }
             }
             .clickable(enabled = enabled || onTap != null, onClickLabel = onTapLabel ?: "Call $label") {
                 currentOnTap?.invoke() ?: currentOnCall()

@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.provider.Telephony
 import android.telecom.TelecomManager
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -70,6 +71,32 @@ fun fullScreenSettings(context: Context): Intent = if (Build.VERSION.SDK_INT >= 
 } else notificationSettings(context)
 
 fun applicationSettings(context: Context) = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+
+/** Uses the user's actual SMS app. A dialer cannot edit another app's notification channel. */
+fun openMessageAppNotificationSettings(context: Context): Result<Unit> {
+    val packageName = runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
+        ?.takeIf(String::isNotBlank)
+        ?: return Result.failure(IllegalStateException("Choose a default Messages app in your phone's settings first."))
+    for (intent in messageAppSettingsIntents(packageName)) {
+        try {
+            if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            return Result.success(Unit)
+        } catch (_: ActivityNotFoundException) {
+            // Try the app-details screen when a device omits notification settings.
+        } catch (_: SecurityException) {
+            // Managed phones can restrict a notification-settings destination.
+        } catch (_: RuntimeException) {
+            // Keep the failure visible instead of claiming that an SMS tone changed.
+        }
+    }
+    return Result.failure(IllegalStateException("Open your Messages app's settings to choose its notification sound."))
+}
+
+internal fun messageAppSettingsIntents(packageName: String): List<Intent> = listOf(
+    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
+    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
+)
 
 /** Opens the phone's own SIM/network controls; available screens differ between manufacturers. */
 fun openSimNetworkSettings(context: Context): Result<Unit> {

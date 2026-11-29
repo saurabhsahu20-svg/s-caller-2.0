@@ -77,6 +77,7 @@ internal fun CallPresentation(
     snackbar: SnackbarHostState,
     actions: CallPresentationActions,
     modifier: Modifier = Modifier,
+    onTouchLock: (() -> Unit)? = null,
 ) {
     val hasPhoto = primary != null && !primary.isConference && photo != null
     val outerColors = MaterialTheme.colorScheme
@@ -168,6 +169,11 @@ internal fun CallPresentation(
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text("S CALLER", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
                                     modifier = Modifier.weight(1f))
+                                if (onTouchLock != null && primary.state != CallStatus.RINGING) {
+                                    IconButton(onClick = onTouchLock, modifier = Modifier.testTag("call-touch-lock")) {
+                                        SIcon(Symbol.LOCK, description = "Lock call controls")
+                                    }
+                                }
                                 if (!primary.accountLabel.isNullOrBlank()) {
                                     Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(12.dp)) {
                                         Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {

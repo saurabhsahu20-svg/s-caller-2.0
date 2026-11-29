@@ -3,7 +3,10 @@ package com.scaller.premium
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -25,20 +28,27 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.scaller.premium.data.AppPreferences
 import com.scaller.premium.telecom.CallController
 import com.scaller.premium.telecom.CallNotifications
 import com.scaller.premium.telecom.CallStatus
+import com.scaller.premium.telecom.CallScreenPresence
+import com.scaller.premium.telecom.CallTouchProtection
+import com.scaller.premium.telecom.CallTouchSequenceGate
 import com.scaller.premium.telecom.primaryCall
 import com.scaller.premium.ui.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 
 /** Receives only our internal call notification intents; Telecom owns the real calls. */
 class CallActivity : ComponentActivity() {
     private var preferredId by mutableStateOf<String?>(null)
     private var initialKeypad by mutableStateOf(false)
+    private val touchSequence = CallTouchSequenceGate()
+    private var observedNearEpoch = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,6 +68,26 @@ class CallActivity : ComponentActivity() {
             }
             SCallerTheme(settings.appearance) { CallScreen(this, preferredId, initialKeypad, settings.keypadHand) }
         }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                CallTouchProtection.state.collect { syncNearEarTouchState() }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        CallScreenPresence.setVisible(this, true)
+    }
+
+    override fun onStop() {
+        CallScreenPresence.setVisible(this, false)
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        CallScreenPresence.setVisible(this, false)
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -67,8 +97,34 @@ class CallActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        cancelPressedControls()
         CallController.state.value.calls.forEach { CallController.stopDtmf(it.id) }
         super.onPause()
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        syncNearEarTouchState()
+        if (touchSequence.consume(
+                down = event.actionMasked == MotionEvent.ACTION_DOWN,
+                ended = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL,
+                nearEar = CallTouchProtection.state.value.nearEar,
+            )) return true
+        return super.dispatchTouchEvent(event)
+    }
+
+    private fun syncNearEarTouchState() {
+        val protection = CallTouchProtection.state.value
+        if (protection.nearEpoch != observedNearEpoch) {
+            observedNearEpoch = protection.nearEpoch
+            cancelPressedControls()
+        }
+    }
+
+    private fun cancelPressedControls() {
+        touchSequence.interrupt()
+        val time = SystemClock.uptimeMillis()
+        val cancelled = MotionEvent.obtain(time, time, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+        try { super.dispatchTouchEvent(cancelled) } finally { cancelled.recycle() }
     }
 
     private fun consumeIntent(intent: Intent?) {
@@ -97,8 +153,15 @@ class CallActivity : ComponentActivity() {
 @Composable
 private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeypad: Boolean, keypadHand: String) {
     val state by CallController.state.collectAsStateWithLifecycle()
+    val protection by CallTouchProtection.state.collectAsStateWithLifecycle()
     var preferredId by rememberSaveable { mutableStateOf(requestedId) }
     val primary = state.calls.primaryCall(preferredId)
+    var manuallyLocked by rememberSaveable(primary?.id) { mutableStateOf(false) }
+    val lockAvailable = primary != null && !primary.requiresAccountSelection &&
+        primary.state in setOf(CallStatus.ACTIVE, CallStatus.HOLDING, CallStatus.DIALING, CallStatus.CONNECTING) &&
+        state.calls.none { it.state == CallStatus.RINGING }
+    val blocked = protection.nearEar || (manuallyLocked && lockAvailable)
+    fun controlsBlocked(): Boolean = CallTouchProtection.state.value.nearEar || (manuallyLocked && lockAvailable)
     val photo = rememberCallPhoto(primary?.id, primary?.takeUnless { it.isConference }?.photoUri)
     val hasPhoto = primary != null && !primary.isConference && photo != null
     var keypad by rememberSaveable { mutableStateOf(initialKeypad) }
@@ -112,8 +175,8 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
     val uiScope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     SideEffect { WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
-        isAppearanceLightStatusBars = !hasPhoto && colors.background.red > .5f
-        isAppearanceLightNavigationBars = !hasPhoto && colors.background.red > .5f
+        isAppearanceLightStatusBars = !blocked && !hasPhoto && colors.background.red > .5f
+        isAppearanceLightNavigationBars = !blocked && !hasPhoto && colors.background.red > .5f
     } }
     LaunchedEffect(requestedId) { preferredId = requestedId }
     LaunchedEffect(initialKeypad) { if (initialKeypad) keypad = true }
@@ -134,8 +197,22 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
         state.message?.let { snackbar.showSnackbar(it); CallController.clearMessage() }
     }
     DisposableEffect(primary?.id) { onDispose { primary?.id?.let(CallController::stopDtmf) } }
+    LaunchedEffect(lockAvailable) { if (!lockAvailable) manuallyLocked = false }
+    LaunchedEffect(protection.nearEpoch, manuallyLocked) {
+        // Dialogs own separate windows. Remove them as well as guarding their callbacks.
+        if (protection.nearEpoch > 0 || manuallyLocked) {
+            keypad = false
+            choosingAudio = false
+            managingParticipants = false
+            mergeSourceId = null
+            endCurrentId = null
+            state.calls.forEach { CallController.stopDtmf(it.id) }
+        }
+    }
+    BackHandler(enabled = blocked) { /* Move away or hold Unlock before leaving this call UI. */ }
 
-    CallPresentation(
+    CallTouchProtectedContent(protection.nearEar, manuallyLocked && lockAvailable, onUnlock = { manuallyLocked = false }) {
+      CallPresentation(
         state = state,
         primary = primary,
         photo = photo,
@@ -171,13 +248,15 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
             },
             onManageParticipants = { managingParticipants = true },
             onDisconnect = CallController::disconnect,
-        ),
-    )
-
-    if (keypad && primary != null && primary.state == CallStatus.ACTIVE) {
-        InCallKeypad(primary.id, keypadHand) { keypad = false; CallController.stopDtmf(primary.id) }
+        ).withTouchProtection(::controlsBlocked),
+        onTouchLock = if (lockAvailable) ({ if (!controlsBlocked()) manuallyLocked = true }) else null,
+      )
     }
-    if (choosingAudio && primary != null && primary.state !in setOf(CallStatus.RINGING, CallStatus.DISCONNECTING, CallStatus.DISCONNECTED)) {
+
+    if (!blocked && keypad && primary != null && primary.state == CallStatus.ACTIVE) {
+        InCallKeypad(primary.id, keypadHand, inputAllowed = { !controlsBlocked() }) { keypad = false; CallController.stopDtmf(primary.id) }
+    }
+    if (!blocked && choosingAudio && primary != null && primary.state !in setOf(CallStatus.RINGING, CallStatus.DISCONNECTING, CallStatus.DISCONNECTED)) {
         AlertDialog(
             onDismissRequest = { choosingAudio = false },
             title = { Text("Call audio") },
@@ -187,7 +266,7 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
                     state.availableAudioOutputs.forEach { output ->
                         val selected = output.id == state.selectedAudioOutputId
                         OutlinedButton(
-                            onClick = { choosingAudio = false; CallController.selectAudioOutput(output.id) },
+                            onClick = { if (!controlsBlocked()) { choosingAudio = false; CallController.selectAudioOutput(output.id) } },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                         ) {
                             RadioButton(selected = selected, onClick = null)
@@ -200,7 +279,7 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
             confirmButton = { TextButton(onClick = { choosingAudio = false }) { Text("Done") } },
         )
     }
-    if (managingParticipants && primary?.isConference == true) {
+    if (!blocked && managingParticipants && primary?.isConference == true) {
         AlertDialog(
             onDismissRequest = { managingParticipants = false },
             title = { Text("Conference participants") },
@@ -219,9 +298,9 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 if (person.canSeparate) TextButton(enabled = !state.operationInProgress,
-                                    onClick = { CallController.separateParticipant(primary.id, person.id) }) { Text("Separate") }
+                                    onClick = { if (!controlsBlocked()) CallController.separateParticipant(primary.id, person.id) }) { Text("Separate") }
                                 if (person.canDisconnect) TextButton(enabled = !state.operationInProgress,
-                                    onClick = { CallController.disconnectParticipant(primary.id, person.id) }) { Text("End", color = colors.error) }
+                                    onClick = { if (!controlsBlocked()) CallController.disconnectParticipant(primary.id, person.id) }) { Text("End", color = colors.error) }
                             }
                         }
                     }
@@ -230,7 +309,7 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
             confirmButton = { TextButton(onClick = { managingParticipants = false }) { Text("Done") } },
         )
     }
-    mergeSourceId?.let { sourceId ->
+    mergeSourceId?.takeUnless { blocked }?.let { sourceId ->
         AlertDialog(
             onDismissRequest = { mergeSourceId = null },
             title = { Text("Merge with a call") },
@@ -241,8 +320,10 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
                     if (targets.isEmpty()) Text("No eligible call is available now.")
                     targets.forEach { target ->
                         OutlinedButton(enabled = !state.operationInProgress, onClick = {
-                            mergeSourceId = null
-                            CallController.mergeCalls(sourceId, target.id)
+                            if (!controlsBlocked()) {
+                                mergeSourceId = null
+                                CallController.mergeCalls(sourceId, target.id)
+                            }
                         }, modifier = Modifier.fillMaxWidth()) { Text(target.displayName.ifBlank { target.number }) }
                     }
                 }
@@ -250,39 +331,39 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
             confirmButton = { TextButton(onClick = { mergeSourceId = null }) { Text("Cancel") } },
         )
     }
-    endCurrentId?.let { id ->
+    endCurrentId?.takeUnless { blocked }?.let { id ->
         val current = state.calls.firstOrNull { it.id == id }
         if (current != null) AlertDialog(
             onDismissRequest = { endCurrentId = null },
             title = { Text("End current call?") },
             text = { Text("This will disconnect ${current.displayName.ifBlank { "the current caller" }}. You can then answer the waiting call.") },
-            confirmButton = { TextButton(onClick = { endCurrentId = null; CallController.disconnect(id) }) { Text("End current call", color = colors.error) } },
+            confirmButton = { TextButton(onClick = { if (!controlsBlocked()) { endCurrentId = null; CallController.disconnect(id) } }) { Text("End current call", color = colors.error) } },
             dismissButton = { TextButton(onClick = { endCurrentId = null }) { Text("Cancel") } },
         )
     }
-    if (primary?.requiresAccountSelection == true) {
+    if (!blocked && primary?.requiresAccountSelection == true) {
         AlertDialog(
-            onDismissRequest = { CallController.disconnect(primary.id) },
+            onDismissRequest = { if (!controlsBlocked()) CallController.disconnect(primary.id) },
             title = { Text("Choose a calling SIM") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (primary.availableAccounts.isEmpty()) Text("No calling SIM is available. Check your SIM settings and try again.")
                     primary.availableAccounts.forEach { account ->
-                        OutlinedButton(onClick = { CallController.selectPhoneAccount(primary.id, account.handle) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                        OutlinedButton(onClick = { if (!controlsBlocked()) CallController.selectPhoneAccount(primary.id, account.handle) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                             SIcon(Symbol.SIM, color = colors.primary); Spacer(Modifier.width(12.dp)); Text(account.label)
                         }
                     }
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { CallController.disconnect(primary.id) }) { Text("Cancel call") } },
+            dismissButton = { TextButton(onClick = { if (!controlsBlocked()) CallController.disconnect(primary.id) }) { Text("Cancel call") } },
         )
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun InCallKeypad(callId: String, keypadHand: String, onClose: () -> Unit) {
+private fun InCallKeypad(callId: String, keypadHand: String, inputAllowed: () -> Boolean, onClose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val owner = LocalLifecycleOwner.current
     val digits = remember(callId) { Channel<Char>(Channel.BUFFERED) }
@@ -291,6 +372,7 @@ private fun InCallKeypad(callId: String, keypadHand: String, onClose: () -> Unit
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             try {
                 for (digit in digits) {
+                    if (!inputAllowed()) continue
                     // Preserve every IVR digit even when the user types faster than the tone duration.
                     CallController.playDtmf(callId, digit)
                     try { delay(160) } finally { CallController.stopDtmf(callId) }
@@ -311,7 +393,7 @@ private fun InCallKeypad(callId: String, keypadHand: String, onClose: () -> Unit
                 listOf("123", "456", "789", "*0#").forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         row.forEach { digit -> OutlinedButton(onClick = {
-                            if (digits.trySend(digit).isSuccess) entered = (entered + digit).takeLast(32)
+                            if (inputAllowed() && digits.trySend(digit).isSuccess) entered = (entered + digit).takeLast(32)
                         }, modifier = Modifier.weight(1f).padding(vertical = 5.dp).height(58.dp),
                             contentPadding = PaddingValues(8.dp), shape = RoundedCornerShape(18.dp)) { Text(digit.toString(), fontSize = 26.sp) } }
                     }

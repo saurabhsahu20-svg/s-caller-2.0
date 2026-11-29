@@ -281,6 +281,22 @@ def visible_exact_number(tree: ET.Element, number: str) -> bool:
     return False
 
 
+def parse_proximity_power_state(text: str) -> dict[str, bool]:
+    """Use current power state and live wake locks, never a historical tag match."""
+    proximity = re.findall(r"(?m)^\s*mProximityPositive=(true|false)\s*$", text)
+    locks = re.search(r"(?m)^Wake Locks: size=\d+\s*\n(?P<locks>(?:[ \t]+[^\n]*\n|\n)*)", text)
+    if len(proximity) != 1 or locks is None:
+        raise CheckFailure("No unambiguous current proximity/wake-lock power state", "automation")
+    held = any(re.search(r"\bPROXIMITY_SCREEN_OFF_WAKE_LOCK\b[^\n]*'SCaller:InCallProximity'\s+ACQ=", line)
+               for line in locks.group("locks").splitlines())
+    return {"near": proximity[0] == "true", "app_proximity_lock_held": held}
+
+
+def visible_app_text(tree: ET.Element, text: str) -> bool:
+    return any(node.get("package") == PACKAGE and node.get("text") == text and bounds(node)
+               for node in tree.iter("node"))
+
+
 def labelled_text_field(tree: ET.Element, label: str) -> ET.Element:
     """Resolve one app field by its actual label, never an arbitrary text box."""
     fields = [node for node in tree.iter("node") if node.get("package") == PACKAGE
@@ -1040,6 +1056,102 @@ class Harness:
         self.observe(name, state)
         self.checkpoint(name)
 
+    def run_call_touch_protection_case(self, number: str):
+        """Exercise the installed app against one already-active virtual call."""
+        self.require_outgoing_emulator()
+        if number != NUMBERS[0] or self.call_state(number) != "ACTIVE":
+            raise CheckFailure("Touch protection requires the exact active incoming fixture", "environment")
+        self.stage = "active-call-touch-protection"
+        tree, _ = self.wait_controls("End call", "Lock call controls")
+        end_rect = bounds(control(tree, "End call"))
+        end_point = (str((end_rect[0] + end_rect[2]) // 2), str((end_rect[1] + end_rect[3]) // 2))
+
+        def manual_shield():
+            if self.call_state(number) != "ACTIVE":
+                raise CheckFailure("Protected touch changed the active call")
+            tree, xml = self.dump_ui()
+            if not visible_app_text(tree, "Touch lock is on") or control(tree, "Hold to unlock") is None:
+                return None
+            if any(control(tree, label) is not None for label in ("End call", "Mute", "Keypad", "Audio", "Hold", "Add call")):
+                raise CheckFailure("Touch lock exposed underlying call controls to accessibility")
+            return tree, xml
+
+        self.tap("Lock call controls")
+        tree, xml = self.expect("manual touch shield with hidden call controls", manual_shield)
+        self.checkpoint("04a-manual-call-touch-lock", xml)
+        # These are the actual End-button coordinates measured before locking.
+        # A regression allowing click-through would disconnect the same live call.
+        self.shell("input", "tap", *end_point)
+        tree, _ = self.expect("same active call and shield after the covered End-button tap", manual_shield)
+        unlock = bounds(control(tree, "Hold to unlock"))
+        unlock_point = (str((unlock[0] + unlock[2]) // 2), str((unlock[1] + unlock[3]) // 2))
+        self.shell("input", "tap", *unlock_point)
+        tree, _ = self.expect("short unlock tap must leave the manual shield on", manual_shield)
+        unlock = bounds(control(tree, "Hold to unlock"))
+        unlock_point = (str((unlock[0] + unlock[2]) // 2), str((unlock[1] + unlock[3]) // 2))
+        self.shell("input", "swipe", *unlock_point, *unlock_point, "1300")
+        tree, xml = self.wait_controls("End call", "Lock call controls")
+        if visible_app_text(tree, "Touch lock is on") or self.call_state(number) != "ACTIVE":
+            raise CheckFailure("Deliberate unlock did not restore controls for the same active call")
+        self.observe("manual_call_touch_lock", {"number": number, "telecom_call_id": self.call_ids[number],
+                     "covered_end_point": list(end_point), "short_unlock_tap_kept_locked": True,
+                     "physical_unlock_hold_ms": 1300, "underlying_accessibility_actions_hidden": True})
+        self.passed("manual_touch_lock_blocks_covered_end_button_and_requires_hold_to_unlock")
+
+        # Select a real available earpiece through the app's Audio dialog. Do not
+        # fake a route or infer earpiece behavior from the emulator's default speaker.
+        self.tap("Audio")
+        def audio_dialog():
+            tree, xml = self.dump_ui()
+            return (tree, xml) if visible_app_text(tree, "Call audio") and control(tree, "Done") is not None else None
+        tree, xml = self.expect("available call audio outputs", audio_dialog)
+        self.output.joinpath("touch-protection-audio-outputs.xml").write_text(xml)
+        earpiece = next((label for label in ("Earpiece", "Phone earpiece") if control(tree, label) is not None), None)
+        if earpiece is None:
+            if control(tree, "Speaker") is None:
+                raise CheckFailure("The active call exposes neither an earpiece nor the emulator speaker output")
+            self.tap("Done")
+            self.wait_controls("End call")
+            self.not_exercised("earpiece_proximity_blocks_touches_and_recovers_when_far",
+                               "This virtual device exposes no earpiece route; no route is fabricated",
+                               "touch-protection-audio-outputs.xml")
+            return
+        self.tap(earpiece)
+
+        def proximity(expected_near: bool):
+            power = self.shell("dumpsys", "power")
+            state = parse_proximity_power_state(power)
+            return (state, power) if state["near"] == expected_near and state["app_proximity_lock_held"] else None
+
+        self.emu("sensor", "set", "proximity", "5")
+        self.expect("earpiece proximity lock held while the phone is away", lambda: proximity(False))
+        tree, _ = self.wait_controls("End call")
+        end_rect = bounds(control(tree, "End call"))
+        end_point = (str((end_rect[0] + end_rect[2]) // 2), str((end_rect[1] + end_rect[3]) // 2))
+        try:
+            self.emu("sensor", "set", "proximity", "0")
+            near, power = self.expect("actual near proximity with the app screen-off wake lock", lambda: proximity(True))
+            self.output.joinpath("04b-near-ear-power.txt").write_text(power)
+            self.output.joinpath("04b-near-ear-display.txt").write_text(self.shell("dumpsys", "display"))
+            self.shell("input", "tap", *end_point)
+            if self.call_state(number) != "ACTIVE":
+                raise CheckFailure("A touch near the face changed the same active call")
+            self.expect("near-ear protection remains after the covered End-button tap", lambda: proximity(True))
+        finally:
+            # Sensor restoration also runs if an assertion fails, before final
+            # screenshots and the existing virtual-call/keyguard cleanup.
+            self.emu("sensor", "set", "proximity", "5")
+        far, power = self.expect("actual far proximity while keeping earpiece protection armed", lambda: proximity(False))
+        self.output.joinpath("04c-far-ear-power.txt").write_text(power)
+        tree, xml = self.wait_controls("End call", "Lock call controls")
+        if self.call_state(number) != "ACTIVE" or visible_app_text(tree, "Near-ear protection"):
+            raise CheckFailure("Moving away failed to restore controls for the same active call")
+        self.checkpoint("04c-far-ear-call-controls", xml)
+        self.observe("earpiece_touch_protection", {"number": number, "telecom_call_id": self.call_ids[number],
+                     "selected_route_label": earpiece, "near": near, "far": far,
+                     "covered_end_point": list(end_point), "same_call_stayed_active": True})
+        self.passed("earpiece_proximity_blocks_touches_and_recovers_when_far")
+
     def incoming(self, number: str, name: str):
         self.expect("empty current Telecom call list before injection", lambda: not self.live_calls(), category="environment")
         started = time.monotonic()
@@ -1089,6 +1201,8 @@ class Harness:
         self.checkpoint("04-answered-call")
         self.passed("answer_button_connects_virtual_call")
         self.passed("answered_call_keeps_app_alive_and_posts_ongoing_notification")
+        self.run_call_touch_protection_case(NUMBERS[0])
+        self.stage = "locked-answer"
         self.tap("End call")
         self.expect("End call removing the same Telecom call", lambda: self.call_state(NUMBERS[0]) == "REMOVED")
         self.expect("call screen closing after hang-up", lambda: not self.is_resumed(CALL))

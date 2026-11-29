@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.scaller.premium.BuildConfig
 import com.scaller.premium.data.AppPreferences
 import com.scaller.premium.data.AppSettings
+import com.scaller.premium.data.NetworkSimDefaults
 import com.scaller.premium.setup.AudioCapabilities
 import com.scaller.premium.setup.DeviceAccess
 import com.scaller.premium.telecom.DialerAccount
@@ -56,6 +57,10 @@ fun SettingsScreen(
     onManageSpeedDial: () -> Unit = {},
     speedDialCount: Int = 0,
     onCarrierSettings: () -> Unit = {},
+    networkSimDefaults: NetworkSimDefaults = NetworkSimDefaults(),
+    onSmsSim: () -> Unit = {},
+    onDataSim: () -> Unit = {},
+    onManageTones: () -> Unit = {},
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
@@ -66,8 +71,12 @@ fun SettingsScreen(
         Spacer(Modifier.height(2.dp))
         CallSetupSettings(access, onRole, onNotifications, onIncomingChannel, onFullScreen, onCallPermission)
 
-        SectionLabel("CALLING SIM")
+        SectionLabel("SIM PREFERENCES")
         CallingSimSettingsCard(settings.callingSim, accounts, phoneStatePermission, onChooseCallingSim, onPhoneStatePermission)
+        NetworkSimSettingsCard(networkSimDefaults, onSmsSim, onDataSim, onPhoneStatePermission)
+
+        SectionLabel("SOUNDS")
+        SettingRow(Symbol.BELL, "Ringtones & message tones", "5 ringtones · 5 message tones · Preview and choose", null, onManageTones)
 
         SectionLabel("APPEARANCE")
         val appearances = listOf(
