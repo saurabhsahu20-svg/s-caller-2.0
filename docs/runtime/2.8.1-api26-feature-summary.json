@@ -1,0 +1,61 @@
+{
+  "status": "passed",
+  "started_at": "2026-11-29T05:15:52.054765+00:00",
+  "runner": "com.scaller.premium.preview.test/androidx.test.runner.AndroidJUnitRunner",
+  "serial": "emulator-5554",
+  "android_sdk": "26",
+  "scope": "Gestures, searched contact actions, contact details and confirmed deletion of owned synthetic contact fixtures, navigation, preferences, local call-photo decoding/presentation, installed icon, history selection, exact-ID deletion of synthetic call-log fixtures, multi-call control callbacks and intercepted composer/editor intents; no real calls or messages are sent",
+  "animation_scales": {
+    "window_animation_scale": {
+      "before": "null",
+      "during": "0"
+    },
+    "transition_animation_scale": {
+      "before": "null",
+      "during": "0"
+    },
+    "animator_duration_scale": {
+      "before": "null",
+      "during": "0"
+    }
+  },
+  "synthetic_call_log_access": "default phone app with READ_CALL_LOG and WRITE_CALL_LOG",
+  "synthetic_contact_access": "READ_CONTACTS and WRITE_CONTACTS; fixture tests only delete their own returned IDs",
+  "tests": 98,
+  "passed_status_records": 98,
+  "shell_exit_code": 0,
+  "fresh_previews": [
+    "feature-app-icon.png",
+    "feature-speed-dial.png",
+    "feature-keypad-number-actions.png",
+    "feature-keypad-speed-dial.png",
+    "feature-contact-card.png",
+    "feature-main-favorites.png",
+    "feature-settings.png",
+    "feature-recents-clean.png",
+    "feature-settings-call-setup.png",
+    "feature-call-photo-incoming.png",
+    "feature-call-photo-outgoing.png",
+    "feature-call-photo-compact.png",
+    "feature-call-photo-fallback.png",
+    "feature-keypad-left.png",
+    "feature-keypad-right.png",
+    "feature-keypad-stable-matches.png",
+    "feature-keypad-compact.png",
+    "feature-history-delete-confirmation.png",
+    "feature-history-grouped-row.png",
+    "feature-contact-search-live.png",
+    "feature-contact-search-swipe-name.png",
+    "feature-contact-search-swipe-number.png",
+    "feature-contact-details.png",
+    "feature-contact-details-large-text.png",
+    "feature-contact-delete-confirmation.png",
+    "feature-contact-details-navigation.png",
+    "feature-contact-delete-navigation.png",
+    "feature-history-group-delete-confirmation.png",
+    "feature-history-details.png",
+    "feature-incoming-slider.png",
+    "feature-calling-sim-picker.png"
+  ],
+  "finished_at": "2026-11-29T05:18:25.533182+00:00"
+}

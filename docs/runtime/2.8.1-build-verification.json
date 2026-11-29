@@ -1,0 +1,563 @@
+{
+  "source_commit": "9811f08b415f2238bfafa102cf68289cc554b7b9",
+  "source_tree": "99f2167dc6c10d9b6b40365f105a514ccf3543e8",
+  "workflow_run": 46227937705,
+  "workflow_conclusion": "success",
+  "jobs": [
+    {
+      "id": 141237093265,
+      "name": "Compile, test, lint and package",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 46227937705,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Check out source",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Set up Java 17",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Set up Gradle",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Install Android SDK 37.0",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Build and verify preview APK",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Name and verify installable APK",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Downloadable preview APK",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8
+        },
+        {
+          "name": "Feature test APK",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9
+        },
+        {
+          "name": "Verification reports",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10
+        },
+        {
+          "name": "Post Set up Gradle",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 18
+        },
+        {
+          "name": "Post Set up Java 17",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 19
+        },
+        {
+          "name": "Post Check out source",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 20
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 21
+        }
+      ]
+    },
+    {
+      "id": 141237819294,
+      "name": "Android 8 minimum-version feature tests",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 46227937705,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Check out source",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Verify runtime evidence parsers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Set up Java 17",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Download this run's verified APK",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Download matching instrumentation APK",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Verify APK checksum",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Install emulator host libraries",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8
+        },
+        {
+          "name": "Install official Android emulator image",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9
+        },
+        {
+          "name": "Boot isolated Android emulator",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10
+        },
+        {
+          "name": "Install preview and run feature tests",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Exercise real Telecom callbacks",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 12
+        },
+        {
+          "name": "Runtime call evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13
+        },
+        {
+          "name": "Stop test emulator",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14
+        },
+        {
+          "name": "Post Set up Java 17",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 27
+        },
+        {
+          "name": "Post Check out source",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 28
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 29
+        }
+      ]
+    },
+    {
+      "id": 141237819322,
+      "name": "Android 17 feature and incoming call tests",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 46227937705,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Check out source",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Verify runtime evidence parsers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Set up Java 17",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Download this run's verified APK",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Download matching instrumentation APK",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Verify APK checksum",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Install emulator host libraries",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8
+        },
+        {
+          "name": "Install official Android emulator image",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9
+        },
+        {
+          "name": "Boot isolated Android emulator",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10
+        },
+        {
+          "name": "Install preview and run feature tests",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Exercise real Telecom callbacks",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12
+        },
+        {
+          "name": "Runtime call evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13
+        },
+        {
+          "name": "Stop test emulator",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14
+        },
+        {
+          "name": "Post Set up Java 17",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 27
+        },
+        {
+          "name": "Post Check out source",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 28
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 29
+        }
+      ]
+    }
+  ],
+  "unit_test_summary": {
+    "tests": 140,
+    "failures": 0,
+    "skipped": 0
+  },
+  "focused_unit_summaries": {
+    "com.scaller.premium.ui.CallPhotoBudgetTest": {
+      "tests": 3,
+      "failures": 0,
+      "skipped": 0
+    },
+    "com.scaller.premium.data.SpeedDialEntryTest": {
+      "tests": 6,
+      "failures": 0,
+      "skipped": 0
+    },
+    "com.scaller.premium.data.NumberActionsTest": {
+      "tests": 4,
+      "failures": 0,
+      "skipped": 0
+    },
+    "com.scaller.premium.telecom.OutgoingDispatchGuardTest": {
+      "tests": 10,
+      "failures": 0,
+      "skipped": 0
+    }
+  },
+  "lint_issues": {
+    "Fatal": 0,
+    "Error": 0,
+    "Warning": 28
+  },
+  "android_feature_tests": {
+    "26": 98,
+    "37": 98
+  },
+  "new_native_feature_evidence": {
+    "26": {
+      "executed": 98,
+      "passed": 98,
+      "skipped": 0,
+      "focused_contact_cases": [
+        "com.scaller.premium.data.ContactDeletionProviderTest#deniedWriteAccessCannotCommitPreparedDeletion",
+        "com.scaller.premium.data.ContactDeletionProviderTest#linkedRawContactsDeleteAsOneAggregate_andUnrelatedContactSurvives",
+        "com.scaller.premium.data.ContactDeletionProviderTest#missingOrMismatchedSavedIdentityCannotPrepareDeletion",
+        "com.scaller.premium.data.ContactDeletionProviderTest#numberAddedAfterConfirmationMakesSnapshotStale_andPreservesBothContacts",
+        "com.scaller.premium.data.ContactDeletionProviderTest#preparationDoesNotWrite_andConfirmedContactDeletesAllItsNumbersOnly",
+        "com.scaller.premium.data.ContactDeletionProviderTest#readOnlySourceIsRejectedDuringPreparation_andBlocksAnEarlierWritableSnapshot",
+        "com.scaller.premium.ui.ContactCardTest#childButtonsRouteOnlyTheirOwnActions_withoutBubblingIntoCall",
+        "com.scaller.premium.ui.ContactDetailsNavigationTest#searchedContactTap_opensAllNumbers_cancelPreserves_andConfirmedDeleteRefreshesOnlyThatContact",
+        "com.scaller.premium.ui.ContactDetailsSheetTest#deletionPreviewNeedsExplicitConfirmation_andBusyPreventsRepeatedActions",
+        "com.scaller.premium.ui.ContactDetailsSheetTest#largeTextAndManyNumbersStayScrollable_andBusyOrErrorStatesKeepActionsSafe",
+        "com.scaller.premium.ui.ContactDetailsSheetTest#selectedNumberStaysFirst_andExplicitActionsTargetOnlyThatContact",
+        "com.scaller.premium.ui.ContactSearchUiTest#disabledSearchSwipes_keepTapPhoneAndMenuActionsDistinct",
+        "com.scaller.premium.ui.ContactSearchUiTest#nameAndNumberSearch_swipesRouteEachFullNumber_onceWithoutChangingQuery",
+        "com.scaller.premium.ui.ContactSearchUiTest#progressiveNameSearch_routesExplicitCallAndEditToTheMatchingNumber",
+        "com.scaller.premium.ui.ContactSearchUiTest#replacingSearchResultDuringDrag_cancelsOldActionAndNewRowRemainsUsable"
+      ],
+      "fresh_previews": [
+        "feature-contact-delete-confirmation.png",
+        "feature-contact-delete-navigation.png",
+        "feature-contact-details-large-text.png",
+        "feature-contact-details-navigation.png",
+        "feature-contact-details.png",
+        "feature-contact-search-swipe-name.png",
+        "feature-contact-search-swipe-number.png"
+      ],
+      "retained_photo_setup_previews": [
+        "feature-call-photo-compact.png",
+        "feature-call-photo-fallback.png",
+        "feature-call-photo-incoming.png",
+        "feature-call-photo-outgoing.png",
+        "feature-recents-clean.png",
+        "feature-settings-call-setup.png"
+      ]
+    },
+    "37": {
+      "executed": 98,
+      "passed": 98,
+      "skipped": 0,
+      "focused_contact_cases": [
+        "com.scaller.premium.data.ContactDeletionProviderTest#deniedWriteAccessCannotCommitPreparedDeletion",
+        "com.scaller.premium.data.ContactDeletionProviderTest#linkedRawContactsDeleteAsOneAggregate_andUnrelatedContactSurvives",
+        "com.scaller.premium.data.ContactDeletionProviderTest#missingOrMismatchedSavedIdentityCannotPrepareDeletion",
+        "com.scaller.premium.data.ContactDeletionProviderTest#numberAddedAfterConfirmationMakesSnapshotStale_andPreservesBothContacts",
+        "com.scaller.premium.data.ContactDeletionProviderTest#preparationDoesNotWrite_andConfirmedContactDeletesAllItsNumbersOnly",
+        "com.scaller.premium.data.ContactDeletionProviderTest#readOnlySourceIsRejectedDuringPreparation_andBlocksAnEarlierWritableSnapshot",
+        "com.scaller.premium.ui.ContactCardTest#childButtonsRouteOnlyTheirOwnActions_withoutBubblingIntoCall",
+        "com.scaller.premium.ui.ContactDetailsNavigationTest#searchedContactTap_opensAllNumbers_cancelPreserves_andConfirmedDeleteRefreshesOnlyThatContact",
+        "com.scaller.premium.ui.ContactDetailsSheetTest#deletionPreviewNeedsExplicitConfirmation_andBusyPreventsRepeatedActions",
+        "com.scaller.premium.ui.ContactDetailsSheetTest#largeTextAndManyNumbersStayScrollable_andBusyOrErrorStatesKeepActionsSafe",
+        "com.scaller.premium.ui.ContactDetailsSheetTest#selectedNumberStaysFirst_andExplicitActionsTargetOnlyThatContact",
+        "com.scaller.premium.ui.ContactSearchUiTest#disabledSearchSwipes_keepTapPhoneAndMenuActionsDistinct",
+        "com.scaller.premium.ui.ContactSearchUiTest#nameAndNumberSearch_swipesRouteEachFullNumber_onceWithoutChangingQuery",
+        "com.scaller.premium.ui.ContactSearchUiTest#progressiveNameSearch_routesExplicitCallAndEditToTheMatchingNumber",
+        "com.scaller.premium.ui.ContactSearchUiTest#replacingSearchResultDuringDrag_cancelsOldActionAndNewRowRemainsUsable"
+      ],
+      "fresh_previews": [
+        "feature-contact-delete-confirmation.png",
+        "feature-contact-delete-navigation.png",
+        "feature-contact-details-large-text.png",
+        "feature-contact-details-navigation.png",
+        "feature-contact-details.png",
+        "feature-contact-search-swipe-name.png",
+        "feature-contact-search-swipe-number.png"
+      ],
+      "retained_photo_setup_previews": [
+        "feature-call-photo-compact.png",
+        "feature-call-photo-fallback.png",
+        "feature-call-photo-incoming.png",
+        "feature-call-photo-outgoing.png",
+        "feature-recents-clean.png",
+        "feature-settings-call-setup.png"
+      ]
+    }
+  },
+  "runtime_summary": {
+    "tests": 14,
+    "passed": 14,
+    "failed": 0,
+    "not_exercised": 0,
+    "cleanup_errors": []
+  },
+  "python_parser_transport_tests": 25,
+  "apk_identity": {
+    "ci_sha256": "48ba4706bbccdd560a43874f283079fc9b61213803abffe5fa7b17d6219ad50b",
+    "filename": "S-Caller-Premium-2.8.1-preview.apk",
+    "size_bytes": 11677475,
+    "sha256": "fbdf774e9c70a44ffc3211593f0a5c6dc3df5158905619ff2f1d6fbc4c475620",
+    "certificate_sha256": "bb734212d7dc70253bc443a460969797cd987938287fbb14ada19d5f2471a92f",
+    "signature_schemes": [
+      "v2",
+      "v3"
+    ],
+    "package": "com.scaller.premium.preview",
+    "version_name": "2.8.1-preview",
+    "version_code": 20801,
+    "min_sdk": 26,
+    "target_sdk": 37,
+    "byte_identical_non_meta_inf_entries": 70,
+    "icon_packaged_entry": "res/drawable-nodpi-v4/s_caller_icon_foreground.jpg",
+    "icon_sha256": "df423e57ca45dbe9cae3e1c7921405634e1bc2350f6dd2553c6d87ad7726d0b1",
+    "icon_matches_original_upload_bytes": true
+  },
+  "artifacts": {
+    "S-Caller-Premium-APK": {
+      "id": 15296607577,
+      "zip_sha256": "7ff0744f0ef587156abb28e50cb7ff367aa27947e9bc2e00ea123f02cf41c8d6"
+    },
+    "verification-reports": {
+      "id": 15296766952,
+      "zip_sha256": "7ff26dd2dd2b17e1c27a7f9d3836445ae1b5a2a8d91fe5767902b7c1119314c9"
+    },
+    "Android-8-compatibility-evidence": {
+      "id": 15297406329,
+      "zip_sha256": "2c82cfd4124fd0451823331d24288d8e0849a46f1adaaada553bc73addbb3074"
+    },
+    "Android-17-call-smoke-evidence": {
+      "id": 15296537962,
+      "zip_sha256": "7d0e4e0a63856264d9f798b911f90ff178576c405b3ba216ed457a908406f588"
+    }
+  },
+  "scope": "Contact-search swipe regression fixed; contact taps open a multi-number details sheet with explicit Edit and confirmed Delete actions. Previous full-screen call-photo, Settings, SIM and calling behavior retained.",
+  "contact_verification_scope": {
+    "search_ui": "Production ContactSearchHeader, searchContactEntries and ContactSearchRow with synthetic contacts and counted callbacks. Physical drags cover live name/number filtering, exact full-number call/message dispatch, disabled swipe preferences and replacement during an unfinished gesture. No real phone call or message is sent by these fixture callbacks.",
+    "details_ui": "Production ContactDetailsSheet and confirmation dialog with synthetic data: selected number first, all numbers for the selected contact, distinct Call/Message/Edit/Delete/Close callbacks, large text and many numbers, busy/error handling, and explicit confirmation. ContactCard and searched-result taps open details while phone buttons and swipes keep their own actions.",
+    "contacts_provider": "Native provider regressions and a real MainActivity navigation flow use seeded emulator Contacts rows. The navigation case verifies cancellation preserves the contact, explicit confirmation deletes the selected multi-number contact, and the unrelated fixture remains. These checks do not authorize changes to any user contact.",
+    "retained_photo_setup": "The full native suite retains the 2.8 photo loader/presentation and Settings-navigation cases, with fresh photo/setup captures. Contact-photo renderer captures use synthetic artwork rather than a personal photograph.",
+    "telecom": "Fourteen real Android Telecom gates on a virtual modem using synthetic numbers. These cover existing keypad/speed-dial and incoming/multi-call behavior separately from the contact-search callback fixtures.",
+    "not_established": "Physical Motorola search-to-SIM call behavior, physical-device contact-account sync/deletion behavior, real carrier/audio/Bluetooth or physical dual-SIM behavior; runtime permission-dialog acceptance across manufacturer firmware."
+  },
+  "prior_failed_runs": [
+    {
+      "run": 46224976697,
+      "source_commit": "21abf2a91b2787228c9c56acf65758c3475e6731",
+      "api26_tests_run": 97,
+      "api26_passed_status_records": 91,
+      "reason": "Native API26 exposed unsupported raw_contact_is_read_only projection in contact deletion (four provider failures and actual Activity confirmation timeout). A separate existing speed-dial permission callback click failed; under diagnosis. No APK delivered or saved from this run.",
+      "api26_artifact_sha256": "5a092d5b9811f6383aa47244caef906790760126a15cc80f2216744bd8c132a0",
+      "api37_tests_run": 97,
+      "api37_passed_status_records": 92,
+      "api37_failure_count": 5,
+      "api37_failures": [
+        {
+          "method": "numberAddedAfterConfirmationMakesSnapshotStale_andPreservesBothContacts",
+          "reason": "Invalid column raw_contact_is_read_only at ContactDeletion.kt:193"
+        },
+        {
+          "method": "linkedRawContactsDeleteAsOneAggregate_andUnrelatedContactSurvives",
+          "reason": "Invalid column raw_contact_is_read_only at ContactDeletion.kt:193"
+        },
+        {
+          "method": "deniedWriteAccessCannotCommitPreparedDeletion",
+          "reason": "Invalid column raw_contact_is_read_only at ContactDeletion.kt:193"
+        },
+        {
+          "method": "preparationDoesNotWrite_andConfirmedContactDeletesAllItsNumbersOnly",
+          "reason": "Invalid column raw_contact_is_read_only at ContactDeletion.kt:193"
+        },
+        {
+          "method": "searchedContactTap_opensAllNumbers_cancelPreserves_andConfirmedDeleteRefreshesOnlyThatContact",
+          "reason": "Ten-second timeout at first delete confirmation, ContactDetailsNavigationTest.kt:111; backend preparation failed"
+        }
+      ],
+      "api37_artifact_sha256": "6d204d9739fc4a027da3fec8fcdc6fbe900346a786d84ff9ee4555beb2ffff63",
+      "api37_runtime_status": "Skipped because native feature tests failed; no final runtime summary",
+      "api37_receipt": "/workspace/scratch/d8377d2530e4/build-tools/api37-281-run-46224976697-review.json"
+    },
+    {
+      "run": 46226121917,
+      "source_commit": "25df4116da5e3ba4660271cd61b5937a468e25bc",
+      "api26_tests_run": 98,
+      "api26_passed_status_records": 98,
+      "api37_tests_run": 98,
+      "api37_passed_status_records": 97,
+      "reason": "Android8 passed98/98. Android17 had one ContactDetailsNavigationTest observation race: its multi-query polling snapshot straddled a completed deletion; all6 backend cases and search/details UI cases passed. Fixed to poll exact owned raw-ID existence with one query, retaining full final metadata assertions. Visual QA also identified a split Message label at font scale1.6; responsive buttons and a no-overflow layout assertion were added. No APK saved or delivered from this candidate.",
+      "api26_artifact_sha256": "70724c28e4ca8e65ad5b5c0749c94639355b19cac0a17e2cec663e2865ea7512",
+      "api37_artifact_sha256": "bc80d79bba3989a4cd28b67e28e390ee0a9ae037b2393702df378508c560df14"
+    },
+    {
+      "run": 46226950843,
+      "source_commit": "2c634a1e7be3049c2ed873f22ea28d13325fa399",
+      "api26_tests_run": 98,
+      "api26_passed_status_records": 97,
+      "api37_tests_run": 98,
+      "api37_passed_status_records": 97,
+      "reason": "Both native suites passed all functional contact flows, including real confirmed deletion, but failed the new enlarged Message no-overflow assertion. Installed Compose1.9 semantics reconstructs a larger paragraph while preserving intrinsic text layout size. Labels now receive a tight remaining-row width; the strict assertion stays and gains detailed diagnostics plus a pre-assert capture. No APK saved or delivered from this run.",
+      "api26_artifact_sha256": "d34e100fb49466b5ec461cd0f770fa9aa5b162e0d11d0067f489b414f62d9846",
+      "api37_artifact_sha256": "a5cf459f49e40232b8733b65ce835d9a8959f004934e0278832f754b71a5b4c3"
+    }
+  ],
+  "limitations": [
+    "No physical Motorola device",
+    "No real SIM/carrier routing or cellular audio test",
+    "No physical dual-SIM, Bluetooth or haptic hardware verification",
+    "Physical Motorola search-to-SIM call behavior, physical-device contact-account sync/deletion behavior, real carrier/audio/Bluetooth or physical dual-SIM behavior; runtime permission-dialog acceptance across manufacturer firmware."
+  ]
+}
