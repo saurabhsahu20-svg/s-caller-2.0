@@ -125,7 +125,8 @@ private fun ContactNumberActions(number: String, busy: Boolean, onCall: (String)
                 modifier = modifier.heightIn(min = 48.dp).testTag("contact-details-call:$number")) {
                 SIcon(Symbol.PHONE, Modifier.size(18.dp))
                 Spacer(Modifier.width(7.dp))
-                Text("Call", maxLines = 1, softWrap = false)
+                Text("Call", maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f))
             }
         }
         val messageButton: @Composable (Modifier) -> Unit = { modifier ->
@@ -133,8 +134,8 @@ private fun ContactNumberActions(number: String, busy: Boolean, onCall: (String)
                 modifier = modifier.heightIn(min = 48.dp).testTag("contact-details-message:$number")) {
                 SIcon(Symbol.MESSAGE, Modifier.size(18.dp))
                 Spacer(Modifier.width(7.dp))
-                Text("Message", maxLines = 1, softWrap = false,
-                    modifier = Modifier.testTag("contact-details-message-label:$number"))
+                Text("Message", maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f).testTag("contact-details-message-label:$number"))
             }
         }
         if (fontScale >= 1.3f || maxWidth < 280.dp) {

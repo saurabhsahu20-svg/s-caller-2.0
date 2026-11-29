@@ -113,11 +113,28 @@ class ContactDetailsSheetTest {
             compose.onNodeWithTag("contact-details-call:${selected.number}").performScrollTo().assertIsNotEnabled()
             compose.onNodeWithTag("contact-details-message:${selected.number}").performScrollTo().assertIsNotEnabled()
             val messageLayouts = mutableListOf<TextLayoutResult>()
-            compose.onNodeWithTag("contact-details-message-label:${selected.number}", useUnmergedTree = true)
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> assertTrue(action(messageLayouts)) }
+            val messageLabel = compose.onNodeWithTag("contact-details-message-label:${selected.number}", useUnmergedTree = true)
+            messageLabel.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> assertTrue(action(messageLayouts)) }
             assertEquals("Read the actual displayed Message label", 1, messageLayouts.size)
-            assertEquals("The enlarged Message label stays on one line", 1, messageLayouts.single().lineCount)
-            assertTrue("The enlarged Message label fits without clipping", !messageLayouts.single().hasVisualOverflow)
+            val messageLayout = messageLayouts.single()
+            val labelNode = messageLabel.fetchSemanticsNode()
+            val callBounds = compose.onNodeWithTag("contact-details-call:${selected.number}").fetchSemanticsNode().boundsInRoot
+            val messageBounds = compose.onNodeWithTag("contact-details-message:${selected.number}").fetchSemanticsNode().boundsInRoot
+            val layoutDiagnostics = "didOverflowWidth=${messageLayout.didOverflowWidth}, " +
+                "didOverflowHeight=${messageLayout.didOverflowHeight}, size=${messageLayout.size}, " +
+                "paragraph=${messageLayout.multiParagraph.width}x${messageLayout.multiParagraph.height}, " +
+                "didExceedMaxLines=${messageLayout.multiParagraph.didExceedMaxLines}, " +
+                "constraints=${messageLayout.layoutInput.constraints}, lineCount=${messageLayout.lineCount}, " +
+                "lineRight=${messageLayout.getLineRight(0)}, lineBottom=${messageLayout.getLineBottom(0)}, " +
+                "labelFontScale=${labelNode.layoutInfo.density.fontScale}, " +
+                "layoutFontScale=${messageLayout.layoutInput.density.fontScale}, " +
+                "labelBounds=${labelNode.boundsInRoot}, callBounds=$callBounds, messageBounds=$messageBounds"
+            // Preserve the enlarged action layout even if a measurement assertion fails.
+            captureDisplayPreview("feature-contact-details-large-text.png")
+            assertEquals("The actual Message label must use the enlarged font; $layoutDiagnostics",
+                1.6f, labelNode.layoutInfo.density.fontScale, .001f)
+            assertEquals("The enlarged Message label stays on one line; $layoutDiagnostics", 1, messageLayout.lineCount)
+            assertTrue("The enlarged Message label fits without clipping; $layoutDiagnostics", !messageLayout.hasVisualOverflow)
             compose.onNodeWithTag("contact-details-edit").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
             compose.onNodeWithTag("contact-details-delete").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
             compose.runOnIdle {
