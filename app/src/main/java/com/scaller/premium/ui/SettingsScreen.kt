@@ -140,7 +140,7 @@ fun SettingsScreen(
         }
 
         SectionLabel("SOUNDS")
-        SettingRow(Symbol.BELL, "Ringtones & message tones", "5 ringtones · 5 message tones · Preview and choose", null, onManageTones)
+        SettingRow(Symbol.BELL, "Ringtones & message tones", "10 imported 30-second ringtones · 5 message tones", null, onManageTones)
 
         SectionLabel("APPEARANCE")
         val appearances = listOf(
