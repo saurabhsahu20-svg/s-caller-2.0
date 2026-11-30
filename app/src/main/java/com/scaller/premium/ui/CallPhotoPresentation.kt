@@ -241,12 +241,12 @@ internal fun CallPresentation(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                        ToggleControl("Mute", Symbol.MIC, state.muted, controlsEnabled) { actions.onMute(!state.muted) }
-                                        ToggleControl("Keypad", Symbol.KEYPAD, keypadOpen, primary.state == CallStatus.ACTIVE, actions.onKeypad)
+                                        ToggleControl("Mute", Symbol.MIC, state.muted, controlsEnabled, compact = hasPhoto) { actions.onMute(!state.muted) }
+                                        ToggleControl("Keypad", Symbol.KEYPAD, keypadOpen, primary.state == CallStatus.ACTIVE, compact = hasPhoto, onClick = actions.onKeypad)
                                         val selectedOutput = state.availableAudioOutputs.firstOrNull { it.id == state.selectedAudioOutputId }
                                         ToggleControl("Audio", Symbol.VOLUME,
                                             selectedOutput != null && selectedOutput.type != AudioOutputType.EARPIECE,
-                                            controlsEnabled && state.availableAudioOutputs.isNotEmpty(), actions.onAudio)
+                                            controlsEnabled && state.availableAudioOutputs.isNotEmpty(), compact = hasPhoto, onClick = actions.onAudio)
                                     }
                                     state.availableAudioOutputs.firstOrNull { it.id == state.selectedAudioOutputId }?.let { output ->
                                         Text(output.label, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
@@ -423,17 +423,17 @@ private fun CallAction(label: String, symbol: Symbol, background: Color, enabled
 }
 
 @Composable
-private fun ToggleControl(label: String, symbol: Symbol, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun ToggleControl(label: String, symbol: Symbol, selected: Boolean, enabled: Boolean, compact: Boolean = false, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(min = 76.dp)) {
         FilledIconToggleButton(checked = selected, onCheckedChange = { onClick() }, enabled = enabled,
-            modifier = Modifier.size(64.dp), colors = IconButtonDefaults.filledIconToggleButtonColors(
+            modifier = Modifier.size(if (compact) 54.dp else 64.dp), colors = IconButtonDefaults.filledIconToggleButtonColors(
                 containerColor = MaterialTheme.colorScheme.surfaceVariant,
                 checkedContainerColor = MaterialTheme.colorScheme.primaryContainer)) {
-            SIcon(symbol, Modifier.size(26.dp),
+            SIcon(symbol, Modifier.size(if (compact) 23.dp else 26.dp),
                 if (enabled) if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                 else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f), label)
         }
-        Spacer(Modifier.height(9.dp))
+        Spacer(Modifier.height(if (compact) 4.dp else 9.dp))
         Text(label, style = MaterialTheme.typography.labelLarge,
             color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
     }
