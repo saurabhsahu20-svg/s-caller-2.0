@@ -121,17 +121,63 @@ object ToneFiles {
         if (ToneCatalog.isImported(tone)) imported(context, tone)?.length() ?: 0L
         else ToneComposer.byteCount(tone).toLong()
 
+    /** All ten assets available only in the private, fully bundled APK build. */
+    fun bundledAvailable(context: Context): Boolean = runCatching {
+        val available = context.assets.list("ringtones").orEmpty().toSet()
+        ToneCatalog.importedRingtones.all { ToneCatalog.expectedFileName(it) in available }
+    }.getOrDefault(false)
+
+    /**
+     * Prefer original user-supplied MP3s packaged in assets/ringtones. These are copied
+     * atomically into device-protected local storage so Android's ringtone provider can
+     * serve them even before the first unlock. Earlier imported music also remains valid.
+     * No network request or user file picker is needed when the APK contains the tracks.
+     */
+    @Synchronized
     fun imported(context: Context, tone: ToneSpec): File? {
         if (!ToneCatalog.isImported(tone)) return null
-        val dir = File(context.createDeviceProtectedStorageContext().filesDir, "imported_tones_${ToneCatalog.IMPORT_VERSION}")
-        val file = File(dir, "${tone.id}.mp3")
-        return file.takeIf { it.isFile && it.length() in 20_000L..2_200_000L &&
-            runCatching { it.inputStream().use { input ->
+        val storage = context.createDeviceProtectedStorageContext()
+        val dir = File(storage.filesDir, "imported_tones_${ToneCatalog.IMPORT_VERSION}")
+        val target = File(dir, "${tone.id}.mp3")
+        if (validMp3(target)) return target
+
+        val name = ToneCatalog.expectedFileName(tone) ?: return null
+        val available = runCatching { context.assets.list("ringtones").orEmpty().contains(name) }.getOrDefault(false)
+        if (!available) return null
+        if (!dir.exists() && !dir.mkdirs()) return null
+        val atomic = AtomicFile(target)
+        var output: java.io.FileOutputStream? = null
+        try {
+            output = atomic.startWrite()
+            context.assets.open("ringtones/$name").use { input ->
+                val buffer = ByteArray(16_384)
+                var count = 0L
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    count += n
+                    check(count <= 2_200_000L) { "Ringtone file exceeds safe limit" }
+                    output.write(buffer, 0, n)
+                }
+                check(count >= 20_000) { "Bundled ringtone is incomplete" }
+            }
+            atomic.finishWrite(output)
+        } catch (_: Exception) {
+            output?.let { atomic.failWrite(it) }
+            return null
+        }
+        return target.takeIf(::validMp3)
+    }
+
+    private fun validMp3(file: File): Boolean = file.isFile &&
+        file.length() in 20_000L..2_200_000L &&
+        runCatching {
+            file.inputStream().use { input ->
                 val prefix = ByteArray(3)
                 input.read(prefix) == 3 && (String(prefix, Charsets.US_ASCII) == "ID3" ||
                     ((prefix[0].toInt() and 0xff) == 0xff && (prefix[1].toInt() and 0xe0) == 0xe0))
-            } }.getOrDefault(false) }
-    }
+            }
+        }.getOrDefault(false)
 
     private fun validHeader(file: File): Boolean = runCatching {
         file.inputStream().use { input ->
