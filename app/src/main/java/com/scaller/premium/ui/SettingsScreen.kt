@@ -95,6 +95,24 @@ fun SettingsScreen(
             }
         }
 
+        SectionLabel("CALLER NAME SIZE")
+        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Caller name size", style = MaterialTheme.typography.titleMedium)
+                Text("Default is larger and easy to read. Small and Large are available when you prefer a different size.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("small" to "Small", "default" to "Default", "large" to "Large").forEach { (value, label) ->
+                        FilterChip(
+                            selected = settings.callerNameSize == value,
+                            onClick = { preferences.callerNameSize = value },
+                            label = { Text(label) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        )
+                    }
+                }
+            }
+        }
+
         SectionLabel("SOUNDS")
         SettingRow(Symbol.BELL, "Ringtones & message tones", "5 ringtones · 5 message tones · Preview and choose", null, onManageTones)
 
