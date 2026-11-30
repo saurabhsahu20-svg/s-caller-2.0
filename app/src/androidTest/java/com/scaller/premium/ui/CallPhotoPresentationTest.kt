@@ -97,7 +97,11 @@ class CallPhotoPresentationTest {
         compose.runOnIdle { call.value = call.value.copy(state = CallStatus.ACTIVE) }
         compose.onNodeWithText("CONNECTED").assertIsDisplayed()
         compose.onNodeWithContentDescription("End call").assertIsDisplayed().assertIsEnabled()
-        listOf("Mute", "Keypad", "Audio", "Hold", "Add call").forEach { label ->
+        // Quick actions stay beside the pinned red End button; secondary controls can scroll.
+        listOf("Mute", "Keypad", "Audio").forEach { label ->
+            compose.onNodeWithContentDescription(label).assertIsDisplayed().assertIsEnabled().performClick()
+        }
+        listOf("Hold", "Add call").forEach { label ->
             compose.onNodeWithContentDescription(label).performScrollTo().assertIsEnabled().performClick()
         }
         compose.onNodeWithContentDescription("End call").assertIsDisplayed().assertIsEnabled().performClick()
@@ -153,7 +157,10 @@ class CallPhotoPresentationTest {
         compose.onNodeWithContentDescription("End call").assertIsDisplayed().assertIsEnabled()
         compose.runOnIdle { call.value = call.value.copy(state = CallStatus.ACTIVE) }
         compose.onNodeWithText("CONNECTED").assertIsDisplayed()
-        listOf("Mute", "Keypad", "Audio", "Hold", "Add call").forEach { label ->
+        listOf("Mute", "Keypad", "Audio").forEach { label ->
+            compose.onNodeWithContentDescription(label).assertIsDisplayed().assertIsEnabled()
+        }
+        listOf("Hold", "Add call").forEach { label ->
             compose.onNodeWithContentDescription(label).performScrollTo().assertIsEnabled()
         }
     }
