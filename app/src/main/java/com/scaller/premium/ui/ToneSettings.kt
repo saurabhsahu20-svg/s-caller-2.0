@@ -43,6 +43,13 @@ fun ToneSettingsSheet(callInProgress: Boolean, onDismiss: () -> Unit, onMessageA
     var noticeIsError by remember { mutableStateOf(false) }
     var importGeneration by remember { mutableIntStateOf(0) }
     var importing by remember { mutableStateOf(false) }
+    var bundledReady by remember { mutableStateOf(false) }
+    LaunchedEffect(context) {
+        bundledReady = withContext(Dispatchers.IO) {
+            ToneFiles.bundledAvailable(context) &&
+                ToneCatalog.importedRingtones.all { ToneFiles.imported(context, it) != null }
+        }
+    }
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { chosen ->
         if (chosen.isNotEmpty()) {
             importing = true
@@ -93,6 +100,7 @@ fun ToneSettingsSheet(callInProgress: Boolean, onDismiss: () -> Unit, onMessageA
             kind = kind, canWrite = allowed, selectedId = selected[kind], preview = preview,
             applying = applying || importing, callInProgress = callInProgress,
             importGeneration = importGeneration,
+            bundledReady = bundledReady,
             onImport = { if (!importing && !applying && !callInProgress) importPicker.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) },
             notice = preview.error ?: notice, noticeIsError = preview.error != null || noticeIsError,
             onKind = { controller.stop(); kind = it; notice = null },
@@ -149,6 +157,7 @@ fun TonePickerContent(
     onClose: () -> Unit,
     onImport: () -> Unit = {},
     importGeneration: Int = 0,
+    bundledReady: Boolean = false,
 ) {
     val context = LocalContext.current
     val scroll = remember(kind) { ScrollState(0) }
@@ -169,10 +178,12 @@ fun TonePickerContent(
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)
             .padding(horizontal = 22.dp).padding(top = 12.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(if (kind == ToneKind.RINGTONE) "Ten 30-second music ringtones from your files. Import the MP3 pack first, then preview and set a favourite."
-                else "Five short message tones. Sets your phone's default notification sound; your messaging app may use a separate sound.",
+            Text(if (kind == ToneKind.RINGTONE) {
+                if (bundledReady) "Ten professional 30-second tunes are built into S Caller. Preview and set one — no import needed."
+                else "Ten 30-second tones. This build does not contain bundled MP3s, so import the tone pack."
+            } else "Five short message tones. Sets your phone's default notification sound; your messaging app may use a separate sound.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (kind == ToneKind.RINGTONE) {
+            if (kind == ToneKind.RINGTONE && !bundledReady) {
                 FilledTonalButton(onClick = onImport, enabled = !applying && !callInProgress,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("tone-import-mp3")) {
                     Text("Import 10 MP3 ringtones")
@@ -209,7 +220,8 @@ fun TonePickerContent(
             }
             ToneCatalog.forKind(kind).forEach { tone ->
                 val importedReady = if (ToneCatalog.isImported(tone)) {
-                    remember(context, tone.id, importGeneration) { ToneFiles.imported(context, tone) != null }
+                    if (bundledReady) true
+                    else remember(context, tone.id, importGeneration) { ToneFiles.imported(context, tone) != null }
                 } else true
                 ToneChoiceCard(tone, tone.id == selectedId, preview,
                     previewEnabled = importedReady && !applying && !callInProgress,
