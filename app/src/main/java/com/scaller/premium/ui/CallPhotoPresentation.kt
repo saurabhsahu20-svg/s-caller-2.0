@@ -63,6 +63,16 @@ private fun photoColors(base: ColorScheme): ColorScheme = base.copy(
     error = Color(0xFFFF9EAC), onError = Color(0xFF4A0715),
 )
 
+/** Deep-blue glass colors for outgoing/connected calls, separate from incoming styling. */
+private fun blueGlassColors(base: ColorScheme): ColorScheme = base.copy(
+    primary = Color(0xFFB7D6FF), onPrimary = Color(0xFF072B50),
+    primaryContainer = Color(0xFF164F79), onPrimaryContainer = Color.White,
+    background = Color(0xFF092E4C), onBackground = Color.White,
+    surface = Color(0xFF123B5A), onSurface = Color.White,
+    surfaceVariant = Color(0xFF376788), onSurfaceVariant = Color(0xFFE4F1FF),
+    outline = Color(0xFF9FBFDA), outlineVariant = Color(0xFF467392),
+)
+
 /**
  * Shared production presentation, also rendered directly by instrumentation with synthetic images.
  * A missing/loading photo never gates controls. Conference calls deliberately use the group fallback.
@@ -80,13 +90,31 @@ internal fun CallPresentation(
     onTouchLock: (() -> Unit)? = null,
     showNumberWithName: Boolean = true,
     callerNameSize: String = "default",
+    outgoingCallStyle: String = "photo",
 ) {
-    val hasPhoto = primary != null && !primary.isConference && photo != null
+    // Incoming-call presentation is independent of the selected outgoing style.
+    val blueGlass = primary != null && primary.state != CallStatus.RINGING && outgoingCallStyle == "glass"
+    val hasPhoto = primary != null && !primary.isConference && photo != null && !blueGlass
+    val immersive = hasPhoto || blueGlass
     val gradientFallback = primary?.state == CallStatus.RINGING && !hasPhoto
     val outerColors = MaterialTheme.colorScheme
-    MaterialTheme(colorScheme = if (hasPhoto || gradientFallback) photoColors(outerColors) else outerColors) {
+    MaterialTheme(colorScheme = when {
+        blueGlass -> blueGlassColors(outerColors)
+        hasPhoto || gradientFallback -> photoColors(outerColors)
+        else -> outerColors
+    }) {
         val colors = MaterialTheme.colorScheme
         Box(modifier.fillMaxSize().background(colors.background).testTag("call-scene")) {
+            if (blueGlass) {
+                Box(Modifier.matchParentSize().background(Brush.linearGradient(
+                    listOf(Color(0xFF123B7A), Color(0xFF346F87), Color(0xFF0B4664), Color(0xFF032F55))
+                )).testTag("outgoing-blue-glass-background"))
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = .15f),
+                    .42f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = .25f),
+                )))
+            }
             if (gradientFallback) {
                 // A distinctive, original violet-blue fallback when a saved photo is unavailable.
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
@@ -141,7 +169,7 @@ internal fun CallPresentation(
                                 }
                             }
                         }
-                    } else if (primary != null && hasPhoto) {
+                    } else if (primary != null && immersive) {
                         // A larger photo must never move hang-up below the visible viewport.
                         Surface(color = Color.Transparent) {
                             Column(Modifier.fillMaxWidth().navigationBarsPadding()
@@ -172,8 +200,8 @@ internal fun CallPresentation(
                             compact || compactWindow -> 40.dp
                             primary.state == CallStatus.RINGING -> (maxHeight * .34f).coerceIn(112.dp, 260.dp)
                             primary.state == CallStatus.DIALING || primary.state == CallStatus.CONNECTING ->
-                                (maxHeight * if (hasPhoto) .39f else .24f).coerceIn(104.dp, 350.dp)
-                            else -> (maxHeight * if (hasPhoto) .30f else .20f).coerceIn(80.dp, 260.dp)
+                                (maxHeight * if (immersive) .39f else .24f).coerceIn(104.dp, 350.dp)
+                            else -> (maxHeight * if (immersive) .30f else .20f).coerceIn(80.dp, 260.dp)
                         }
                         Column(
                             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -207,10 +235,10 @@ internal fun CallPresentation(
                                 Text("Updating call controls…", style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
                             }
-                            if (hasPhoto) {
-                                // Identity stays above the central portrait area instead of covering the face.
+                            if (immersive) {
+                                // Keep caller identity above the central portrait/gradient area.
                                 Spacer(Modifier.height(12.dp))
-                                CallerIdentity(primary, onPhoto = true, compact = compactWindow, showNumberWithName = showNumberWithName, callerNameSize = callerNameSize)
+                                CallerIdentity(primary, onPhoto = hasPhoto, compact = compactWindow, showNumberWithName = showNumberWithName, callerNameSize = callerNameSize)
                                 Spacer(Modifier.height(photoSpace))
                             } else {
                                 Spacer(Modifier.height(if (compact) 16.dp else 24.dp))
@@ -230,29 +258,29 @@ internal fun CallPresentation(
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(if (hasPhoto) 20.dp else 32.dp))
+                            Spacer(Modifier.height(if (immersive) 20.dp else 32.dp))
                             if (primary.state != CallStatus.RINGING) {
                                 val controlsEnabled = primary.state !in setOf(CallStatus.DISCONNECTED, CallStatus.DISCONNECTING)
                                 Column(
                                     Modifier.fillMaxWidth()
-                                        .background(if (hasPhoto) colors.surface.copy(alpha = .36f) else Color.Transparent, RoundedCornerShape(24.dp))
-                                        .padding(horizontal = if (hasPhoto) 8.dp else 0.dp, vertical = if (hasPhoto) 12.dp else 0.dp)
+                                        .background(if (immersive) colors.surface.copy(alpha = if (blueGlass) .30f else .36f) else Color.Transparent, RoundedCornerShape(24.dp))
+                                        .padding(horizontal = if (immersive) 8.dp else 0.dp, vertical = if (immersive) 12.dp else 0.dp)
                                         .testTag("call-controls-panel"),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                        ToggleControl("Mute", Symbol.MIC, state.muted, controlsEnabled, compact = hasPhoto) { actions.onMute(!state.muted) }
-                                        ToggleControl("Keypad", Symbol.KEYPAD, keypadOpen, primary.state == CallStatus.ACTIVE, compact = hasPhoto, onClick = actions.onKeypad)
+                                        ToggleControl("Mute", Symbol.MIC, state.muted, controlsEnabled, compact = immersive) { actions.onMute(!state.muted) }
+                                        ToggleControl("Keypad", Symbol.KEYPAD, keypadOpen, primary.state == CallStatus.ACTIVE, compact = immersive, onClick = actions.onKeypad)
                                         val selectedOutput = state.availableAudioOutputs.firstOrNull { it.id == state.selectedAudioOutputId }
                                         ToggleControl("Audio", Symbol.VOLUME,
                                             selectedOutput != null && selectedOutput.type != AudioOutputType.EARPIECE,
-                                            controlsEnabled && state.availableAudioOutputs.isNotEmpty(), compact = hasPhoto, onClick = actions.onAudio)
+                                            controlsEnabled && state.availableAudioOutputs.isNotEmpty(), compact = immersive, onClick = actions.onAudio)
                                     }
                                     state.availableAudioOutputs.firstOrNull { it.id == state.selectedAudioOutputId }?.let { output ->
                                         Text(output.label, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
                                             modifier = Modifier.padding(top = 12.dp), textAlign = TextAlign.Center)
                                     }
-                                    Spacer(Modifier.height(if (hasPhoto) 4.dp else 12.dp))
+                                    Spacer(Modifier.height(if (immersive) 4.dp else 12.dp))
                                     MultiCallControls(primary, state,
                                         onHold = { actions.onHold(primary.id, primary.state != CallStatus.HOLDING) },
                                         onSwap = actions.onSwap,
@@ -261,7 +289,7 @@ internal fun CallPresentation(
                                         onSwapConference = { actions.onSwapConference(primary.id) },
                                         onAddCall = actions.onAddCall,
                                         onManageParticipants = actions.onManageParticipants)
-                                    if (!hasPhoto) {
+                                    if (!immersive) {
                                         Spacer(Modifier.height(30.dp))
                                         CallAction(if (primary.isConference) "End conference" else "End call", Symbol.END_CALL,
                                             DeclineRed, controlsEnabled) { actions.onDisconnect(primary.id) }
@@ -269,7 +297,7 @@ internal fun CallPresentation(
                                 }
                             }
                             Spacer(Modifier.height(28.dp))
-                            if (!hasPhoto) Surface(color = Color.Transparent, shape = RoundedCornerShape(20.dp)) {
+                            if (!immersive) Surface(color = Color.Transparent, shape = RoundedCornerShape(20.dp)) {
                                 Text("Mobile network call", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                             }
                             Spacer(Modifier.height(12.dp))
