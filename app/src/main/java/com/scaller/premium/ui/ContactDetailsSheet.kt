@@ -38,6 +38,7 @@ fun ContactDetailsSheet(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onMerge: () -> Unit = {},
+    onAddNumber: () -> Unit = {},
     onDismiss: () -> Unit,
     busy: Boolean = false,
     errorMessage: String? = null,
@@ -96,6 +97,10 @@ fun ContactDetailsSheet(
                 OutlinedButton(onClick = onEdit, enabled = !busy,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("contact-details-edit")) {
                     Text("Edit contact")
+                }
+                FilledTonalButton(onClick = onAddNumber, enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("contact-details-add-number")) {
+                    Text("Add another number to this contact")
                 }
                 OutlinedButton(onClick = onMerge, enabled = !busy,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("contact-details-merge")) {
