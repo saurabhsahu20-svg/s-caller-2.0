@@ -17,22 +17,50 @@ data class ToneSpec(
 
 /** Original S Caller compositions. Versioned identifiers keep installed sound URIs stable. */
 object ToneCatalog {
+    /** v1 URIs are kept readable for previously selected phone defaults. */
     const val VERSION = "v1"
-    val all: List<ToneSpec> = listOf(
-        ToneSpec("emerald_orbit", "Emerald Orbit", "Premium bright chime · clear and forward", ToneKind.RINGTONE, 8_400),
-        ToneSpec("aurora_keys", "Aurora Keys", "Warm flagship keys · bold and balanced", ToneKind.RINGTONE, 9_200),
-        ToneSpec("neon_cascade", "Neon Cascade", "Crisp melodic alert · lively and distinct", ToneKind.RINGTONE, 8_000),
-        ToneSpec("lunar_bell", "Lunar Bell", "Wide bell melody · detailed and present", ToneKind.RINGTONE, 9_600),
-        ToneSpec("velvet_pulse", "Signature Pulse", "Bright and prominent double pulse · smooth and clear", ToneKind.RINGTONE, 8_800),
+    const val IMPORT_VERSION = "v2"
+
+    /** User music stays on their phone. No uploaded MP3 is published to GitHub. */
+    val importedRingtones: List<ToneSpec> = listOf(
+        ToneSpec("the_first_step", "The First Step", "30s music cut · user supplied", ToneKind.RINGTONE, 30_000),
+        ToneSpec("glass_and_gravity", "Glass and Gravity", "30s music cut · user supplied", ToneKind.RINGTONE, 30_000),
+        ToneSpec("horizon_velocity", "Horizon Velocity", "30s music cut · user supplied", ToneKind.RINGTONE, 30_000),
+        ToneSpec("the_ascent_of_clarity", "The Ascent of Clarity", "30s music cut · user supplied", ToneKind.RINGTONE, 30_000),
+        ToneSpec("sunlight_on_glass", "Sunlight on Glass", "30s music cut · user supplied", ToneKind.RINGTONE, 30_000),
+        ToneSpec("the_glass_ascent", "The Glass Ascent", "30s music cut · user supplied", ToneKind.RINGTONE, 30_000),
+        ToneSpec("glass_horizon", "Glass Horizon", "30s music cut · user supplied", ToneKind.RINGTONE, 30_000),
+        ToneSpec("the_seamless_handshake", "The Seamless Handshake", "30s music cut · user supplied", ToneKind.RINGTONE, 30_000),
+        ToneSpec("glass_and_gravity_opening", "Glass and Gravity - Opening", "Alternate 30s edit · user supplied", ToneKind.RINGTONE, 30_000),
+        ToneSpec("horizon_velocity_opening", "Horizon Velocity - Opening", "Alternate 30s edit · user supplied", ToneKind.RINGTONE, 30_000),
+    )
+
+    /** The old five calling melodies are no longer shown, but saved v1 URIs stay playable. */
+    val retiredRingtones: List<ToneSpec> = listOf(
+        ToneSpec("emerald_orbit", "Emerald Orbit", "Legacy calling melody", ToneKind.RINGTONE, 8_400),
+        ToneSpec("aurora_keys", "Aurora Keys", "Legacy calling melody", ToneKind.RINGTONE, 9_200),
+        ToneSpec("neon_cascade", "Neon Cascade", "Legacy calling melody", ToneKind.RINGTONE, 8_000),
+        ToneSpec("lunar_bell", "Lunar Bell", "Legacy calling melody", ToneKind.RINGTONE, 9_600),
+        ToneSpec("velvet_pulse", "Signature Pulse", "Legacy calling melody", ToneKind.RINGTONE, 8_800),
+    )
+    val notificationTones: List<ToneSpec> = listOf(
         ToneSpec("mint_drop", "Mint Drop", "A short, soft glass drop", ToneKind.NOTIFICATION, 1_050),
         ToneSpec("glass_note", "Glass Note", "Two bright, clean notes", ToneKind.NOTIFICATION, 1_300),
         ToneSpec("orbit_ping", "Orbit Ping", "A smooth rising chime", ToneKind.NOTIFICATION, 1_500),
         ToneSpec("soft_spark", "Soft Spark", "A gentle three-note sparkle", ToneKind.NOTIFICATION, 1_350),
         ToneSpec("twin_pearl", "Twin Pearl", "Two warm, rounded taps", ToneKind.NOTIFICATION, 1_550),
     )
-
+    val all: List<ToneSpec> = importedRingtones + notificationTones
     fun forKind(kind: ToneKind): List<ToneSpec> = all.filter { it.kind == kind }
-    fun find(id: String?): ToneSpec? = all.firstOrNull { it.id == id }
+    fun find(id: String?): ToneSpec? =
+        (all + retiredRingtones).firstOrNull { it.id == id }
+
+    fun isImported(tone: ToneSpec): Boolean = importedRingtones.any { it == tone }
+    fun expectedFileName(tone: ToneSpec): String? {
+        val index = importedRingtones.indexOf(tone)
+        if (index < 0) return null
+        return "${(index + 1).toString().padStart(2, '0')}_${tone.title.replace(" - ", "_").replace(" ", "_")}_30s.mp3"
+    }
 }
 
 /**
