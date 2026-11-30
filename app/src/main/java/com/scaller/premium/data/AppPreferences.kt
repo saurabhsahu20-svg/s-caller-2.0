@@ -16,6 +16,8 @@ data class AppSettings(
     val showNumberWithName: Boolean = true,
     /** "small", "default" or "large" caller name on the in-call screen. */
     val callerNameSize: String = "default",
+    /** Separate outgoing/connected call appearance. Incoming design is unchanged. */
+    val outgoingCallStyle: String = "photo",
 )
 
 /** Local options shared by the UI and the system-bound in-call service. */
@@ -54,6 +56,10 @@ class AppPreferences(context: Context) {
         get() = preferences.getString(CALLER_NAME_SIZE, "default").takeIf { it in NAME_SIZES } ?: "default"
         set(value) { require(value in NAME_SIZES); preferences.edit().putString(CALLER_NAME_SIZE, value).apply() }
 
+    var outgoingCallStyle: String
+        get() = preferences.getString(OUTGOING_STYLE, "photo").takeIf { it in OUTGOING_STYLES } ?: "photo"
+        set(value) { require(value in OUTGOING_STYLES); preferences.edit().putString(OUTGOING_STYLE, value).apply() }
+
     var callingSim: CallingSimPreference
         get() {
             val storedMode = preferences.getString("calling_sim_mode", CallingSimMode.SYSTEM.name)
@@ -91,7 +97,7 @@ class AppPreferences(context: Context) {
         preferences.edit().putStringSet("favorite_contact_ids", next.map(Long::toString).toSet()).apply()
     }
 
-    fun snapshot() = AppSettings(appearance, swipeEnabled, flipToSilence, announceSavedName, keypadHand, favoriteContactIds, callingSim, keypadHaptics, showNumberWithName, callerNameSize)
+    fun snapshot() = AppSettings(appearance, swipeEnabled, flipToSilence, announceSavedName, keypadHand, favoriteContactIds, callingSim, keypadHaptics, showNumberWithName, callerNameSize, outgoingCallStyle)
 
     /** The returned handle keeps the listener alive and must be closed with its owner's lifecycle. */
     fun observe(listener: () -> Unit): AutoCloseable {
@@ -104,6 +110,8 @@ class AppPreferences(context: Context) {
         const val KEYPAD_HAPTICS = "keypad_haptics"
         const val SHOW_NUMBER_WITH_NAME = "show_number_with_name"
         const val CALLER_NAME_SIZE = "caller_name_size"
+        const val OUTGOING_STYLE = "outgoing_style"
+        private val OUTGOING_STYLES = setOf("photo", "glass")
         private val NAME_SIZES = setOf("small", "default", "large")
         private val APPEARANCES = setOf("dark", "light", "system", "emerald")
         private val HANDS = setOf("off", "left", "right")
