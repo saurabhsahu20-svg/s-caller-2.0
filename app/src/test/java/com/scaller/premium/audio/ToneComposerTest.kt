@@ -62,7 +62,7 @@ class ToneComposerTest {
     @Test
     fun callerCannotRequestAnUnknownOrUnboundedComposition() {
         val known = ToneCatalog.notificationTones.first()
-        for (invalid in listOf(known.copy(id = "../private"), known.copy(durationMillis = Int.MAX_VALUE), known.copy(kind = ToneKind.NOTIFICATION))) {
+        for (invalid in listOf(known.copy(id = "../private"), known.copy(durationMillis = Int.MAX_VALUE), known.copy(kind = ToneKind.RINGTONE))) {
             assertThrows(IllegalArgumentException::class.java) { ToneComposer.compose(invalid) }
         }
     }
