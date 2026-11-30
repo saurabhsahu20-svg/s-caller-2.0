@@ -208,7 +208,6 @@ fun TonePickerContent(
             }
             ToneCatalog.forKind(kind).forEach { tone ->
                 val importedReady = if (ToneCatalog.isImported(tone)) {
-                    @Suppress("UNUSED_VARIABLE") val refresh = importGeneration
                     remember(context, tone.id, importGeneration) { ToneFiles.imported(context, tone) != null }
                 } else true
                 ToneChoiceCard(tone, tone.id == selectedId, preview,
