@@ -146,9 +146,8 @@ object ToneFiles {
         if (!available) return null
         if (!dir.exists() && !dir.mkdirs()) return null
         val atomic = AtomicFile(target)
-        var output: java.io.FileOutputStream? = null
+        val output = atomic.startWrite()
         try {
-            output = atomic.startWrite()
             context.assets.open("ringtones/$name").use { input ->
                 val buffer = ByteArray(16_384)
                 var count = 0L
@@ -163,7 +162,7 @@ object ToneFiles {
             }
             atomic.finishWrite(output)
         } catch (_: Exception) {
-            output?.let { atomic.failWrite(it) }
+            atomic.failWrite(output)
             return null
         }
         return target.takeIf(::validMp3)
