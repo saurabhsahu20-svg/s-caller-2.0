@@ -19,13 +19,13 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ToneProviderTest {
     @Test
-    fun allTenPublicToneUrisExposeOnlyDecodableOriginalAudio() {
+    fun publicToneUrisKeepGeneratedNotificationAndLegacyAudio() {
         val context = context()
         val provider = context.packageManager.resolveContentProvider("${context.packageName}.tones", 0)
         assertNotNull(provider)
         assertTrue("System sound playback can read the public original tones", provider!!.exported)
         assertTrue("Sound source remains available before first unlock", provider.directBootAware)
-        for (tone in ToneCatalog.all) {
+        for (tone in ToneCatalog.notificationTones + ToneCatalog.retiredRingtones) {
             val uri = ToneUris.forTone(context.packageName, tone)
             assertEquals("audio/wav", context.contentResolver.getType(uri))
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null).use { cursor ->
@@ -51,7 +51,7 @@ class ToneProviderTest {
     @Test
     fun publicProviderRejectsUnknownPathsFiltersAndAllWriteModes() {
         val context = context()
-        val uri = ToneUris.forTone(context.packageName, ToneCatalog.all.first())
+        val uri = ToneUris.forTone(context.packageName, ToneCatalog.notificationTones.first())
         val resolver = context.contentResolver
         val before = resolver.openInputStream(uri)!!.use { it.readBytes() }
         val invalid = listOf(
@@ -96,7 +96,7 @@ class ToneProviderTest {
                 }
             }
             val beforeInvalid = ToneKind.entries.associateWith { RingtoneManager.getActualDefaultRingtoneUri(context, ToneDefaults.type(it)) }
-            val invalid = ToneCatalog.all.first().copy(id = "not_a_tone")
+            val invalid = ToneCatalog.notificationTones.first().copy(id = "not_a_tone")
             assertEquals(ToneApplyStatus.FAILED, ToneDefaults.apply(context, invalid).status)
             assertEquals(beforeInvalid, ToneKind.entries.associateWith { RingtoneManager.getActualDefaultRingtoneUri(context, ToneDefaults.type(it)) })
         } finally {
