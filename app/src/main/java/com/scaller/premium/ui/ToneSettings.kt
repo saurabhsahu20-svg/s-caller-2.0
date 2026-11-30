@@ -150,6 +150,7 @@ fun TonePickerContent(
     onImport: () -> Unit = {},
     importGeneration: Int = 0,
 ) {
+    val context = LocalContext.current
     val scroll = remember(kind) { ScrollState(0) }
     Column(Modifier.fillMaxWidth().fillMaxHeight(.92f).testTag("tone-picker")) {
         Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
