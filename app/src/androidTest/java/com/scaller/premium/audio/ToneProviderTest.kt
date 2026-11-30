@@ -83,7 +83,7 @@ class ToneProviderTest {
         val previous = ToneKind.entries.associateWith { RingtoneManager.getActualDefaultRingtoneUri(context, ToneDefaults.type(it)) }
         try {
             for (kind in ToneKind.entries) {
-                val tone = ToneCatalog.forKind(kind).first()
+                val tone = if (kind == ToneKind.RINGTONE) ToneCatalog.retiredRingtones.first() else ToneCatalog.notificationTones.first()
                 val result = ToneDefaults.apply(context, tone)
                 assertEquals(result.message, ToneApplyStatus.APPLIED, result.status)
                 assertEquals(tone.id, ToneDefaults.currentId(context, kind))
