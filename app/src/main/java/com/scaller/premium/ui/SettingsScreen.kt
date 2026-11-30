@@ -95,6 +95,32 @@ fun SettingsScreen(
             }
         }
 
+        SectionLabel("OUTGOING & ACTIVE CALL STYLE")
+        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Outgoing call screen", style = MaterialTheme.typography.titleMedium)
+                Text("Choose a design for calls you make and calls already connected. Incoming calls keep their existing layout.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                listOf(
+                    Triple("photo", "Full Photo", "Full-screen saved contact photo with compact controls. No photo uses the usual fallback."),
+                    Triple("glass", "Blue Glass", "Deep ocean-blue gradient, large name and clean lower controls. Works without a photo."),
+                ).forEach { (value, label, description) ->
+                    Row(Modifier.fillMaxWidth().selectable(
+                        selected = settings.outgoingCallStyle == value, role = Role.RadioButton,
+                        onClick = { preferences.outgoingCallStyle = value },
+                    ).heightIn(min = 60.dp).testTag("outgoing-style:$value"),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = settings.outgoingCallStyle == value, onClick = null)
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text(label, style = MaterialTheme.typography.titleSmall)
+                            Text(description, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+
         SectionLabel("CALLER NAME SIZE")
         Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
