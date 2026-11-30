@@ -229,6 +229,10 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             message("Call history changes need permission. You can allow it from app settings.")
         }
     }
+    val mergeWriteRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        mergeError = if (granted) "Contact changes allowed. Review and confirm again." else "Contacts write permission is needed."
+        refreshAccess()
+    }
     val contactWriteRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val target = contactPermissionTarget
         contactPermissionTarget = null
@@ -757,18 +761,21 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         ContactMergeSheet(source, contacts, mergeBusy, mergeError,
             onConfirm = { other ->
                 if (!mergeBusy) {
-                    mergeBusy = true
-                    mergeError = null
-                    scope.launch {
-                        try {
-                            val result = ContactMerge.mergeConfirmed(context, source, other)
-                            result.onSuccess {
-                                mergeSource = null
-                                message("Merge requested. Refreshing contacts.")
-                                refreshAccess()
-                            }.onFailure { mergeError = it.message ?: "Contacts could not be merged." }
-                        } finally {
-                            mergeBusy = false
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                        mergeError = "Allow Contacts changes, then confirm again."
+                        mergeWriteRequest.launch(Manifest.permission.WRITE_CONTACTS)
+                    } else {
+                        mergeBusy = true
+                        mergeError = null
+                        scope.launch {
+                            try {
+                                ContactMerge.mergeConfirmed(context, source, other)
+                                    .onSuccess {
+                                        mergeSource = null
+                                        message("Contacts joined. Refreshing saved numbers.")
+                                        refreshAccess()
+                                    }.onFailure { mergeError = it.message ?: "Contacts could not be merged." }
+                            } finally { mergeBusy = false }
                         }
                     }
                 }
