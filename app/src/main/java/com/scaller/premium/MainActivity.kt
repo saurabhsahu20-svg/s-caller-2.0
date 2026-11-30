@@ -140,6 +140,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     var speedDialVisible by rememberSaveable { mutableStateOf(false) }
     var speedDialInitialSlot by rememberSaveable { mutableStateOf<Int?>(null) }
     var toneSettingsVisible by rememberSaveable { mutableStateOf(false) }
+    var insightsVisible by rememberSaveable { mutableStateOf(false) }
     var mergeSource by remember { mutableStateOf<ContactEntry?>(null) }
     var mergeBusy by remember { mutableStateOf(false) }
     var mergeError by remember { mutableStateOf<String?>(null) }
@@ -818,6 +819,8 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         dismissButton = { TextButton(onClick = ::cancelDelete, enabled = !deletingHistory) { Text("Cancel") } },
     )
 
+    if (insightsVisible && access.history) CallInsightsSheet(recents, onDismiss = { insightsVisible = false })
+
     if (toneSettingsVisible) ToneSettingsSheet(
         callInProgress = callState.calls.isNotEmpty(),
         onDismiss = { toneSettingsVisible = false },
@@ -1088,6 +1091,13 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                                 }
                                 if (contactsPage) Text(if (settings.swipeEnabled) "Tap for details · swipe right to call, left to message" else "Tap a name for contact details", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                                 if (destination == Destination.RECENTS && access.history && !loading && dataError == null) {
+                                    FilledTonalButton(onClick = { insightsVisible = true },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("open-call-insights")) {
+                                        SIcon(Symbol.RECENTS, Modifier.size(18.dp))
+                                        Spacer(Modifier.width(10.dp))
+                                        Text("Call insights · 7 / 30 days")
+                                    }
+
                                     Spacer(Modifier.height(12.dp))
                                     CallHistoryFilters(historyCounts, historyFilter) { historyFilter = it; selectedCallIds = emptyList() }
                                     if (selectionMode) {
