@@ -747,7 +747,10 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             onCall = { number -> closeContactDetails(); requestCall(number) },
             onMessage = { number -> composeMessage(number) },
             onEdit = { cancelContactDelete(); clearEditorFocus(); editPhoto(current) },
-            onDelete = { requestContactDelete(current) }, onDismiss = ::closeContactDetails,
+            onDelete = { requestContactDelete(current) },
+            onMerge = { mergeSource = current; mergeError = null; closeContactDetails() },
+            onAddNumber = { closeContactDetails(); editPhoto(current) },
+            onDismiss = ::closeContactDetails,
             busy = contactDeleteBusy || loading, errorMessage = contactDeleteError)
     }
     mergeSource?.let { source ->
