@@ -794,6 +794,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             onEditContact = contact?.let { saved -> { editPhoto(saved) } },
             onDeleteRecord = { requestDelete(listOf(it.id)) },
             onDeleteGroup = { requestDelete(history.map { it.id }) },
+            onDeleteSelected = { ids -> requestDelete(ids) },
             onWhatsApp = { openSocial(SocialApp.WHATSAPP, detailCall.number) },
             onTelegram = { openSocial(SocialApp.TELEGRAM, detailCall.number) },
         )
