@@ -169,14 +169,32 @@ internal fun CallPresentation(
                                 }
                             }
                         }
-                    } else if (primary != null && immersive) {
-                        // A larger photo must never move hang-up below the visible viewport.
-                        Surface(color = Color.Transparent) {
-                            Column(Modifier.fillMaxWidth().navigationBarsPadding()
-                                .padding(horizontal = 24.dp, vertical = 12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally) {
-                                CallAction("End call", Symbol.END_CALL, DeclineRed,
-                                    primary.state !in setOf(CallStatus.DISCONNECTED, CallStatus.DISCONNECTING)) {
+                    } else if (primary != null) {
+                        // Always pin essential quick actions immediately above the red hang-up,
+                        // so they never obscure the caller's face or require scrolling to reach.
+                        val controlsEnabled = primary.state !in setOf(CallStatus.DISCONNECTED, CallStatus.DISCONNECTING)
+                        val selectedOutput = state.availableAudioOutputs.firstOrNull { it.id == state.selectedAudioOutputId }
+                        Surface(color = if (immersive) colors.surface.copy(alpha = .24f) else colors.background) {
+                            Column(
+                                Modifier.fillMaxWidth().navigationBarsPadding()
+                                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Row(Modifier.fillMaxWidth().testTag("call-quick-actions-near-end"),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    ToggleControl("Mute", Symbol.MIC, state.muted, controlsEnabled,
+                                        compact = true) { actions.onMute(!state.muted) }
+                                    ToggleControl("Keypad", Symbol.KEYPAD, keypadOpen,
+                                        primary.state == CallStatus.ACTIVE, compact = true, onClick = actions.onKeypad)
+                                    ToggleControl("Audio", Symbol.VOLUME,
+                                        selectedOutput != null && selectedOutput.type != AudioOutputType.EARPIECE,
+                                        controlsEnabled && state.availableAudioOutputs.isNotEmpty(),
+                                        compact = true, onClick = actions.onAudio)
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                CallAction(if (primary.isConference) "End conference" else "End call",
+                                    Symbol.END_CALL, DeclineRed, controlsEnabled) {
                                     actions.onDisconnect(primary.id)
                                 }
                             }
@@ -268,19 +286,6 @@ internal fun CallPresentation(
                                         .testTag("call-controls-panel"),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                        ToggleControl("Mute", Symbol.MIC, state.muted, controlsEnabled, compact = immersive) { actions.onMute(!state.muted) }
-                                        ToggleControl("Keypad", Symbol.KEYPAD, keypadOpen, primary.state == CallStatus.ACTIVE, compact = immersive, onClick = actions.onKeypad)
-                                        val selectedOutput = state.availableAudioOutputs.firstOrNull { it.id == state.selectedAudioOutputId }
-                                        ToggleControl("Audio", Symbol.VOLUME,
-                                            selectedOutput != null && selectedOutput.type != AudioOutputType.EARPIECE,
-                                            controlsEnabled && state.availableAudioOutputs.isNotEmpty(), compact = immersive, onClick = actions.onAudio)
-                                    }
-                                    state.availableAudioOutputs.firstOrNull { it.id == state.selectedAudioOutputId }?.let { output ->
-                                        Text(output.label, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
-                                            modifier = Modifier.padding(top = 12.dp), textAlign = TextAlign.Center)
-                                    }
-                                    Spacer(Modifier.height(if (immersive) 4.dp else 12.dp))
                                     MultiCallControls(primary, state,
                                         onHold = { actions.onHold(primary.id, primary.state != CallStatus.HOLDING) },
                                         onSwap = actions.onSwap,
@@ -289,11 +294,6 @@ internal fun CallPresentation(
                                         onSwapConference = { actions.onSwapConference(primary.id) },
                                         onAddCall = actions.onAddCall,
                                         onManageParticipants = actions.onManageParticipants)
-                                    if (!immersive) {
-                                        Spacer(Modifier.height(30.dp))
-                                        CallAction(if (primary.isConference) "End conference" else "End call", Symbol.END_CALL,
-                                            DeclineRed, controlsEnabled) { actions.onDisconnect(primary.id) }
-                                    }
                                 }
                             }
                             Spacer(Modifier.height(28.dp))
@@ -326,14 +326,14 @@ private fun CallerIdentity(call: CallInfo, onPhoto: Boolean, compact: Boolean, s
             modifier = Modifier.testTag("call-caller-name"),
             style = MaterialTheme.typography.headlineLarge.copy(
                 fontSize = when (callerNameSize) {
-                    "small" -> if (compact) 29.sp else 32.sp
-                    "large" -> if (compact) 40.sp else 50.sp
-                    else -> if (compact) 35.sp else 42.sp
+                    "small" -> if (compact) 31.sp else 38.sp
+                    "large" -> if (compact) 46.sp else 62.sp
+                    else -> if (compact) 39.sp else 50.sp
                 },
                 lineHeight = when (callerNameSize) {
-                    "small" -> if (compact) 35.sp else 39.sp
-                    "large" -> if (compact) 48.sp else 58.sp
-                    else -> if (compact) 42.sp else 50.sp
+                    "small" -> if (compact) 38.sp else 45.sp
+                    "large" -> if (compact) 54.sp else 70.sp
+                    else -> if (compact) 47.sp else 59.sp
                 }),
             color = colors.onSurface, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
         if (call.number.isNotBlank() && call.number != call.displayName &&
