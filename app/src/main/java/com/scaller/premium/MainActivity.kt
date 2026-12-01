@@ -180,6 +180,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     // A contact view may be reopened, but a deletion request/consent is never restored.
     var detailContact by remember { mutableStateOf<ContactEntry?>(null) }
     var contactDeleteRequest by remember { mutableStateOf<ContactDeleteRequest?>(null) }
+    var numberDeleteRequest by remember { mutableStateOf<ContactNumberDeleteRequest?>(null) }
     var contactDeleteBusy by remember { mutableStateOf(false) }
     var contactDeleteError by remember { mutableStateOf<String?>(null) }
     var contactDeleteGeneration by remember { mutableLongStateOf(0) }
@@ -238,6 +239,12 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     val mergeWriteRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         mergeError = if (granted) "Contact changes allowed. Review and confirm again." else "Contacts write permission is needed."
         refreshAccess()
+    }
+    val numberWriteRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        // Permission is not consent: never run a previously requested deletion automatically.
+        refreshAccess()
+        contactDeleteError = if (granted) "Permission granted. Review and tap Remove this number again."
+            else "Allow Contacts changes to remove an individual number."
     }
     val contactWriteRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val target = contactPermissionTarget
@@ -394,6 +401,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         contactDeleteGeneration++
         detailContact = null
         contactDeleteRequest = null
+        numberDeleteRequest = null
         contactDeleteError = null
         contactPermissionTarget = null
         contactPermissionResume = null
@@ -406,16 +414,89 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         detailCallId = null
         accountPickerVisible = false
         contactDeleteRequest = null
+        numberDeleteRequest = null
         contactDeleteError = null
         contactPermissionTarget = null
         contactPermissionResume = null
         detailContact = contact
+    }
+    fun requestNumberDelete(entry: ContactEntry) {
+        if (contactDeleteBusy || loading) return
+        invalidateOutgoingRequest()
+        clearEditorFocus()
+        contactDeleteRequest = null
+        numberDeleteRequest = null
+        contactDeleteError = null
+        val current = contacts.firstOrNull {
+            it.id == entry.id && it.lookupKey == entry.lookupKey &&
+                it.phoneDataId == entry.phoneDataId && it.rawContactId == entry.rawContactId &&
+                it.number == entry.number
+        }
+        if (current == null || !DeviceAccess.read(context).contacts) {
+            contactDeleteError = "This phone number changed. Refresh Contacts or use Edit contact."
+            refreshAccess()
+            return
+        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            numberWriteRequest.launch(Manifest.permission.WRITE_CONTACTS)
+            return
+        }
+        val generation = ++contactDeleteGeneration
+        contactDeleteBusy = true
+        scope.launch {
+            try {
+                val reviewed = ContactNumberDeletion.prepare(context, current)
+                if (generation != contactDeleteGeneration || detailContact?.id != current.id ||
+                    detailContact?.lookupKey != current.lookupKey) return@launch
+                reviewed.onSuccess { numberDeleteRequest = it }
+                    .onFailure { contactDeleteError = it.message ?: "Cannot safely remove this number. Use Edit contact." }
+            } finally {
+                if (generation == contactDeleteGeneration) contactDeleteBusy = false
+            }
+        }
+    }
+    fun cancelNumberDelete() {
+        if (contactDeleteBusy) return
+        contactDeleteGeneration++
+        numberDeleteRequest = null
+        contactDeleteError = null
+    }
+    fun confirmNumberDelete() {
+        val request = numberDeleteRequest ?: return
+        if (contactDeleteBusy || detailContact?.id != request.contactId) return
+        val generation = ++contactDeleteGeneration
+        contactDeleteBusy = true
+        scope.launch {
+            try {
+                val result = ContactNumberDeletion.deleteConfirmed(context, request)
+                if (generation != contactDeleteGeneration) return@launch
+                numberDeleteRequest = null
+                if (result.status == ContactNumberDeleteStatus.DELETED) {
+                    val remaining = contacts.filterNot {
+                        it.id == request.contactId && it.phoneDataId == request.dataId
+                    }
+                    val newIndex = withContext(Dispatchers.Default) { IndexedContactDirectory.build(remaining) }
+                    indexedContacts = IndexedContacts(remaining, newIndex)
+                    detailContact = remaining.firstOrNull { it.id == request.contactId }
+                    contactDeleteError = null
+                    message("Removed only ${request.number}; other saved numbers are kept.")
+                } else {
+                    contactDeleteError = result.message
+                    message(result.message)
+                }
+            } finally {
+                // Refresh from the real provider even if its IPC result was ambiguous.
+                refreshAccess()
+                if (generation == contactDeleteGeneration) contactDeleteBusy = false
+            }
+        }
     }
     fun requestContactDelete(contact: ContactEntry) {
         if (contactDeleteBusy || loading || contactPermissionTarget != null) return
         invalidateOutgoingRequest()
         clearEditorFocus()
         contactDeleteRequest = null
+        numberDeleteRequest = null
         contactDeleteError = null
         val current = contacts.firstOrNull {
             it.id == contact.id && it.lookupKey == contact.lookupKey && it.number == contact.number
