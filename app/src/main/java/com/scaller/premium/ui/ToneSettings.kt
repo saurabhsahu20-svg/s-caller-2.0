@@ -51,7 +51,7 @@ fun ToneSettingsSheet(callInProgress: Boolean, onDismiss: () -> Unit, onMessageA
             val hasAssets = ToneFiles.bundledAvailable(context)
             val ids = ToneCatalog.importedRingtones.filter { ToneFiles.imported(context, it) != null }
                 .map { it.id }.toSet()
-            hasAssets && ids.size == ToneCatalog.importedRingtones.size to ids
+            (hasAssets && ids.size == ToneCatalog.importedRingtones.size) to ids
         }
         bundledReady = bundled
         readyToneIds = ready
