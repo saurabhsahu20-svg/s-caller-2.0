@@ -100,6 +100,36 @@ class IndexedContactDirectory private constructor(private val rows: List<Pair<Co
     }
 }
 
+/**
+ * Read-only, reusable index for call-history search. A phone with 3,000 records used
+ * to repeat Unicode normalization and query parsing for every record on every key.
+ * Grouping and field preparation now happen off the main thread at provider refresh.
+ */
+class IndexedCallHistory private constructor(
+    private val rows: List<Pair<CallHistoryGroup, List<SearchFields>>>,
+) {
+    companion object {
+        fun build(calls: List<RecentCall>): IndexedCallHistory =
+            IndexedCallHistory(groupCallHistory(calls).map { group ->
+                group to group.records.map { searchFields(it.name, it.number) }
+            })
+        val EMPTY: IndexedCallHistory = build(emptyList())
+    }
+
+    val groups: List<CallHistoryGroup> = rows.map { it.first }
+    val byNumber: Map<String, CallHistoryGroup> = groups.mapNotNull { group ->
+        group.latest.visibleNumberKey()?.let { key -> key to group }
+    }.toMap()
+
+    fun search(query: String, excludedNumbers: Set<String>): List<CallHistoryGroup> {
+        val prepared = contactQuery(query)
+        return rows.asSequence().filter { (group, fields) ->
+            group.latest.visibleNumberKey() !in excludedNumbers &&
+                fields.any { contactMatchRank(it, prepared) != null }
+        }.map { it.first }.toList()
+    }
+}
+
 /** Shared live name/number search for contacts and call-history entries. */
 fun matchesContactQuery(name: String, number: String, query: String): Boolean =
     contactMatchRank(searchFields(name, number), contactQuery(query)) != null
