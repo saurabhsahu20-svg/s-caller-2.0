@@ -26,6 +26,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import com.scaller.premium.data.ContactEntry
+import com.scaller.premium.data.ContactNumberDeleteRequest
 
 /** Read-only presentation. Edit/delete callbacks belong to the activity's guarded flow. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -39,6 +40,7 @@ fun ContactDetailsSheet(
     onDelete: () -> Unit,
     onMerge: () -> Unit = {},
     onAddNumber: () -> Unit = {},
+    onRemoveNumber: (ContactEntry) -> Unit = {},
     onDismiss: () -> Unit,
     busy: Boolean = false,
     errorMessage: String? = null,
@@ -88,6 +90,16 @@ fun ContactDetailsSheet(
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(entry.number, style = MaterialTheme.typography.titleLarge)
                             ContactNumberActions(entry.number, busy, onCall, onMessage)
+                            // Remove exactly one Phone Data row, never the aggregate contact.
+                            if (shownNumbers.size > 1 && entry.phoneDataId > 0) {
+                                OutlinedButton(onClick = { onRemoveNumber(entry) }, enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                        .testTag("contact-details-remove-number:${entry.phoneDataId}"),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.error)) {
+                                    Text("Remove this number only")
+                                }
+                            }
                         }
                     }
                 }
@@ -111,7 +123,8 @@ fun ContactDetailsSheet(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("contact-details-delete")) {
                     SIcon(Symbol.DELETE, Modifier.size(18.dp), color = if (busy) MaterialTheme.colorScheme.onSurface.copy(alpha = .38f) else MaterialTheme.colorScheme.error)
                     Spacer(Modifier.width(8.dp))
-                    Text("Delete contact")
+                    Text(if (shownNumbers.size > 1) "Delete entire contact (all ${shownNumbers.size} numbers)"
+                        else "Delete contact")
                 }
                 if (busy) Row(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -182,6 +195,47 @@ private fun ContactDetailsSystemBars() {
             if (previousNavigation != null) controller?.isAppearanceLightNavigationBars = previousNavigation
         }
     }
+}
+
+/** Confirmation must never be mistaken for deletion of all numbers in this contact. */
+@Composable
+fun ContactNumberDeleteConfirmationDialog(
+    request: ContactNumberDeleteRequest,
+    busy: Boolean,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    AlertDialog(
+        modifier = Modifier.testTag("contact-number-delete-confirmation"),
+        onDismissRequest = { if (!busy) onCancel() },
+        properties = DialogProperties(dismissOnBackPress = !busy, dismissOnClickOutside = !busy),
+        icon = { SIcon(Symbol.DELETE, color = MaterialTheme.colorScheme.error) },
+        title = { Text("Remove only this number?") },
+        text = {
+            Column(Modifier.heightIn(max = 330.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(request.contactName, style = MaterialTheme.typography.titleMedium)
+                Text(request.number, color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.titleLarge)
+                Text("The contact and these other numbers will stay:")
+                request.remainingNumbers.forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }
+                if (request.syncedAccount) Text("This change may sync to your other devices.")
+                Text("This action does not delete the contact or its call history.")
+                if (busy) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text("Removing only the selected number…")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = !busy,
+                modifier = Modifier.testTag("contact-number-delete-confirm")) { Text("Remove number") }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel, enabled = !busy,
+                modifier = Modifier.testTag("contact-number-delete-cancel")) { Text("Keep number") }
+        },
+    )
 }
 
 /** Shows the activity's current deletion preview; confirmation itself changes no data. */
