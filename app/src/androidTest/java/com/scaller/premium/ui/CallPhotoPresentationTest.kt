@@ -32,6 +32,7 @@ import com.scaller.premium.telecom.AudioOutput
 import com.scaller.premium.telecom.AudioOutputType
 import com.scaller.premium.telecom.CallInfo
 import com.scaller.premium.telecom.CallStatus
+import com.scaller.premium.telecom.CallerVerification
 import com.scaller.premium.telecom.CallUiState
 import com.scaller.premium.telecom.ConferenceParticipant
 import com.scaller.premium.testutil.capturePreview
@@ -70,6 +71,22 @@ class CallPhotoPresentationTest {
             }
         }
         compose.waitForIdle()
+    }
+
+    @Test fun callerIdentificationDisplaysNetworkSignalWithoutFalseSpamClaims() {
+        call.value = call.value.copy(callerVerification = CallerVerification.PASSED)
+        show()
+        compose.onNodeWithTag("caller-identification-badge").assertIsDisplayed()
+        compose.onNodeWithText("Network verified number").assertIsDisplayed()
+        compose.runOnIdle {
+            call.value = call.value.copy(callerVerification = CallerVerification.FAILED)
+        }
+        compose.onNodeWithText("Caller number verification failed").assertIsDisplayed()
+        compose.runOnIdle {
+            call.value = call.value.copy(callerVerification = CallerVerification.NOT_VERIFIED,
+                savedContactName = "Mira Rao")
+        }
+        compose.onNodeWithText("Saved contact").assertIsDisplayed()
     }
 
     @Test fun incomingPhotoCoversScene_andSliderStillAnswersTheExactCaller() {
