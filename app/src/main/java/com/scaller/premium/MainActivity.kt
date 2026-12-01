@@ -103,6 +103,7 @@ private data class OutgoingSimChoice(val request: OutgoingRequest, val accounts:
 
 /** Swap phonebook and its prepared index atomically after background refresh. */
 private class IndexedContacts(val contacts: List<ContactEntry>, val index: IndexedContactDirectory)
+private class IndexedRecents(val calls: List<RecentCall>, val index: IndexedCallHistory)
 
 @Composable
 private fun DialerApp(activity: MainActivity, requestedNumber: String?, requestSequence: Int) {
@@ -155,7 +156,8 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var indexedContacts by remember { mutableStateOf(IndexedContacts(emptyList(), IndexedContactDirectory.EMPTY)) }
     val contacts = indexedContacts.contacts
-    var recents by remember { mutableStateOf<List<RecentCall>>(emptyList()) }
+    var indexedRecents by remember { mutableStateOf(IndexedRecents(emptyList(), IndexedCallHistory.EMPTY)) }
+    val recents = indexedRecents.calls
     var loading by remember { mutableStateOf(true) }
     var dataError by remember { mutableStateOf<String?>(null) }
     // Editable digits may be restored; an executable call request must not be.
@@ -700,7 +702,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     LaunchedEffect(refresh, access.contacts, access.history) {
         dataError = null
         if (!access.contacts) indexedContacts = IndexedContacts(emptyList(), IndexedContactDirectory.EMPTY)
-        if (!access.history) recents = emptyList()
+        if (!access.history) indexedRecents = IndexedRecents(emptyList(), IndexedCallHistory.EMPTY)
         loading = true
         try {
             deviceQuery {
@@ -715,9 +717,11 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                         IndexedContacts(saved, index)
                     }
                     val historyTask = async(Dispatchers.IO) {
-                        if (access.history) ContactStore.recentCalls(context) else emptyList()
+                        val fetched = if (access.history) ContactStore.recentCalls(context) else emptyList()
+                        val index = withContext(Dispatchers.Default) { IndexedCallHistory.build(fetched) }
+                        IndexedRecents(fetched, index)
                     }
-                    recents = historyTask.await()
+                    indexedRecents = historyTask.await()
                     indexedContacts = contactTask.await()
                 }
             }.onSuccess { dataError = null }
@@ -958,15 +962,11 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                 val foundContacts = remember(indexedContacts, search, access.contacts) {
                     if (access.contacts) indexedContacts.index.search(search) else emptyList()
                 }
-                val groupedHistory = remember(recents, access.history) { if (access.history) groupCallHistory(recents) else emptyList() }
-                // A map removes the previous per-row O(contacts * history groups) scan.
-                val historyByNumber = remember(groupedHistory) {
-                    groupedHistory.mapNotNull { group -> group.latest.visibleNumberKey()?.let { it to group } }.toMap()
-                }
+                val groupedHistory = if (access.history) indexedRecents.index.groups else emptyList()
+                val historyByNumber = indexedRecents.index.byNumber
                 val foundContactKeys = remember(foundContacts) { foundContacts.mapNotNull { it.canonicalNumber ?: historyNumberKey(it.number) }.toSet() }
-                val otherGroups = remember(groupedHistory, foundContactKeys, search) {
-                    groupedHistory.filter { group -> group.latest.visibleNumberKey() !in foundContactKeys &&
-                        group.records.any { matchesContactQuery(it.name, it.number, search) } }
+                val otherGroups = remember(indexedRecents, foundContactKeys, search) {
+                    if (access.history) indexedRecents.index.search(search, foundContactKeys) else emptyList()
                 }
                 LazyColumn(Modifier.fillMaxSize().imePadding().testTag("contact-search-results"),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
@@ -1077,7 +1077,11 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                     val shownRecents = remember(availableRecents, historyFilter, destination) {
                         if (destination == Destination.RECENTS) filterCallHistory(availableRecents, historyFilter) else emptyList()
                     }
-                    val shownGroups = remember(shownRecents) { groupCallHistory(shownRecents) }
+                    val shownGroups = remember(shownRecents, historyFilter, destination, indexedRecents) {
+                        if (destination == Destination.RECENTS && historyFilter == CallHistoryFilter.ALL)
+                            indexedRecents.index.groups
+                        else groupCallHistory(shownRecents)
+                    }
                     // Selection of 3,000+ records must not use repeated List.contains (O(n²)).
                     val selectedIdSet = remember(selectedCallIds) { selectedCallIds.toHashSet() }
                     val selectedNumbers = remember(recents, selectedIdSet) { selectedHistoryNumbers(recents, selectedIdSet) }
