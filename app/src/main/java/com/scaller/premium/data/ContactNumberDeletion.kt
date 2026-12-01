@@ -74,12 +74,12 @@ object ContactNumberDeletion {
                 } ?: error("This number belongs to a read-only or changed source. Edit it in your Contacts app.")
 
                 require(phoneRowMatches(context, entry)) { CHANGED }
-                val allNumbers = context.contentResolver.query(
+                val allNumbers: List<String> = context.contentResolver.query(
                     dataUri, arrayOf(ContactsContract.Data._ID, ContactsContract.Data.DATA1),
                     "${ContactsContract.Data.CONTACT_ID}=? AND ${ContactsContract.Data.MIMETYPE}=?",
                     arrayOf(entry.id.toString(), phoneMime), null,
                 )?.use { cursor ->
-                    buildList {
+                    buildList<String> {
                         while (cursor.moveToNext()) {
                             val id = cursor.getLong(0)
                             val number = cursor.getString(1).orEmpty()
