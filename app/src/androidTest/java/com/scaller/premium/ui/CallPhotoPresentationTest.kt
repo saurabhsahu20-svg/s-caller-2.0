@@ -108,11 +108,14 @@ class CallPhotoPresentationTest {
         assertPhotoCoversScene()
         compose.onNodeWithTag("call-fallback-portrait").assertDoesNotExist()
         compose.onNodeWithText("CALLING").assertIsDisplayed()
+        // No empty rounded controls overlay should cover the photo during dialing.
+        compose.onNodeWithTag("call-controls-panel").assertDoesNotExist()
         compose.onAllNodesWithContentDescription("End call").assertCountEquals(1)
         compose.onNodeWithContentDescription("End call").assertIsDisplayed().assertIsEnabled()
         capturePreview(compose.onNodeWithTag("call-scene"), "feature-call-photo-outgoing.png")
         compose.runOnIdle { call.value = call.value.copy(state = CallStatus.ACTIVE) }
         compose.onNodeWithText("CONNECTED").assertIsDisplayed()
+        compose.onNodeWithTag("call-controls-panel").assertExists()
         compose.onNodeWithContentDescription("End call").assertIsDisplayed().assertIsEnabled()
         // Quick actions stay beside the pinned red End button; secondary controls can scroll.
         listOf("Mute", "Keypad", "Audio").forEach { label ->
