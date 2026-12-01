@@ -984,7 +984,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                             TextButton(onClick = ::showSettings) { Text("Manage contacts and call history access") }
                         }
                         if (foundContacts.isNotEmpty()) item { SearchSection("Saved numbers", foundContacts.size) }
-                        items(foundContacts, key = { "search-contact:${it.id}:${it.number}" }) { entry ->
+                        items(foundContacts, key = { "search-contact:${it.id}:${it.number}" }, contentType = { "contact-search" }) { entry ->
                             val key = entry.canonicalNumber ?: historyNumberKey(entry.number)
                             val historyGroup = if (key != null) historyByNumber[key] else null
                             ContactSearchRow(entry, onCall = { digits = entry.number; requestCall(entry.number) },
@@ -994,7 +994,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                                 onHistory = historyGroup?.let { group -> { clearEditorFocus(); detailCallId = group.latest.id } })
                         }
                         if (otherGroups.isNotEmpty()) item { SearchSection("Call history", otherGroups.size) }
-                        items(otherGroups, key = { "history-group:${it.key}" }) { group ->
+                        items(otherGroups, key = { "history-group:${it.key}" }, contentType = { "history-search" }) { group ->
                             Box(Modifier.testTag("history-group:${group.key}")) {
                                 CallHistoryGroupCard(group, settings.swipeEnabled, false, false,
                                     onSelect = {}, onDetails = { clearEditorFocus(); detailCallId = group.latest.id },
@@ -1078,7 +1078,9 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                         if (destination == Destination.RECENTS) filterCallHistory(availableRecents, historyFilter) else emptyList()
                     }
                     val shownGroups = remember(shownRecents) { groupCallHistory(shownRecents) }
-                    val selectedNumbers = remember(recents, selectedCallIds) { selectedHistoryNumbers(recents, selectedCallIds.toSet()) }
+                    // Selection of 3,000+ records must not use repeated List.contains (O(n²)).
+                    val selectedIdSet = remember(selectedCallIds) { selectedCallIds.toHashSet() }
+                    val selectedNumbers = remember(recents, selectedIdSet) { selectedHistoryNumbers(recents, selectedIdSet) }
                     val countLabel = when {
                         loading -> "Loading contacts and calls…"
                         dataError != null -> "Refresh to load available records."
@@ -1116,7 +1118,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                                     CallHistoryFilters(historyCounts, historyFilter) { historyFilter = it; selectedCallIds = emptyList() }
                                     if (selectionMode) {
                                         Spacer(Modifier.height(10.dp))
-                                        val allShownSelected = shownRecents.isNotEmpty() && shownRecents.all { it.id in selectedCallIds }
+                                        val allShownSelected = shownRecents.isNotEmpty() && shownRecents.all { it.id in selectedIdSet }
                                         CallHistorySelectionBar(selectedCallIds.size, selectedNumbers.size, allShownSelected,
                                             onSelectShown = { selectedCallIds = if (allShownSelected) emptyList() else shownRecents.map { it.id } },
                                             onCopy = ::copySelected, onShare = ::shareSelected,
@@ -1155,7 +1157,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                                         else -> ListNotice(Symbol.RECENTS, "A fresh start", "Your recent calls appear here after your first conversation.", "Open keypad") { destination = Destination.KEYPAD; selectionMode = false }
                                     }
                                 }
-                                items(shownContacts, key = { "contact:${it.id}:${it.number}" }) { entry ->
+                                items(shownContacts, key = { "contact:${it.id}:${it.number}" }, contentType = { "contact-card" }) { entry ->
                                     ContactCard(entry, entry.id in settings.favoriteContactIds, numberCounts[entry.id] ?: 1, settings.swipeEnabled,
                                         onCall = { requestCall(entry.number) }, onMessage = { composeMessage(entry.number) },
                                         onDetails = { showContactDetails(entry) },
@@ -1163,15 +1165,15 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                                         onWhatsApp = { openSocial(SocialApp.WHATSAPP, entry.number) }, onTelegram = { openSocial(SocialApp.TELEGRAM, entry.number) },
                                     )
                                 }
-                                items(shownGroups, key = { "history-group:${it.key}" }) { group ->
+                                items(shownGroups, key = { "history-group:${it.key}" }, contentType = { "call-group" }) { group ->
                                     Column(Modifier.testTag("history-group:${group.key}")) {
-                                    val selectedInGroup = group.ids.count { it in selectedCallIds }
+                                    val selectedInGroup = group.ids.count { it in selectedIdSet }
                                     if (selectionMode && selectedInGroup in 1 until group.ids.size) Text(
                                         "$selectedInGroup of ${group.ids.size} calls selected", style = MaterialTheme.typography.labelSmall,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                                     CallHistoryGroupCard(group, settings.swipeEnabled,
                                         selectionMode = selectionMode && destination == Destination.RECENTS,
-                                        selected = group.ids.all { it in selectedCallIds },
+                                        selected = group.ids.all { it in selectedIdSet },
                                         onSelect = { toggleSelection(group.ids) }, onDetails = { clearEditorFocus(); detailCallId = group.latest.id },
                                         onEditNumber = { editNumber(group.latest.number) },
                                         onDeleteGroup = { requestDelete(group.ids) },
