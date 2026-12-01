@@ -210,7 +210,7 @@ class CallPhotoPresentationTest {
         compose.onNodeWithTag("call-full-screen-photo").assertDoesNotExist()
         compose.onNodeWithTag("call-fallback-portrait").assertIsDisplayed()
         compose.onNodeWithText("2 participants").assertIsDisplayed()
-        compose.onNodeWithContentDescription("End conference").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithContentDescription("End conference").assertIsDisplayed().assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(listOf("end:conference"), events) }
     }
 
