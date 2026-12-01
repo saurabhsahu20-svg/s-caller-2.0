@@ -1,5 +1,9 @@
 # S Caller Premium
 
+**Saurabh Sahu · Saurabh's Vision™ · Android Dialer App**
+
+This is a public Android calling and dialer project from **[Saurabh Sahu's GitHub profile (@saurabhsahu20-svg)](https://github.com/saurabhsahu20-svg)**. Discover more of Saurabh's Vision's Android apps, including messaging, browsers and learning projects, in the [Saurabh's Vision GitHub project collection](https://github.com/saurabhsahu20-svg/Saurabhs-Vision-).
+
 A native Android phone app with AMOLED emerald, midnight blue, light and system appearances. Incoming calls use Android Telecom and the platform's call-notification path.
 
 **Version:** 2.9.0 preview · **Android:** 8.0+ (API 26) · **Target SDK:** Android 17 / API 37 · **Package for testing:** `com.scaller.premium.preview`.
