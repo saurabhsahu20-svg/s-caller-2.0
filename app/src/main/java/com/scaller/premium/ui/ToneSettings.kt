@@ -44,11 +44,17 @@ fun ToneSettingsSheet(callInProgress: Boolean, onDismiss: () -> Unit, onMessageA
     var importGeneration by remember { mutableIntStateOf(0) }
     var importing by remember { mutableStateOf(false) }
     var bundledReady by remember { mutableStateOf(false) }
-    LaunchedEffect(context) {
-        bundledReady = withContext(Dispatchers.IO) {
-            ToneFiles.bundledAvailable(context) &&
-                ToneCatalog.importedRingtones.all { ToneFiles.imported(context, it) != null }
+    var readyToneIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // Asset extraction and disk metadata must never block Compose's first frame.
+    LaunchedEffect(context, importGeneration) {
+        val (bundled, ready) = withContext(Dispatchers.IO) {
+            val hasAssets = ToneFiles.bundledAvailable(context)
+            val ids = ToneCatalog.importedRingtones.filter { ToneFiles.imported(context, it) != null }
+                .map { it.id }.toSet()
+            hasAssets && ids.size == ToneCatalog.importedRingtones.size to ids
         }
+        bundledReady = bundled
+        readyToneIds = ready
     }
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { chosen ->
         if (chosen.isNotEmpty()) {
@@ -101,6 +107,7 @@ fun ToneSettingsSheet(callInProgress: Boolean, onDismiss: () -> Unit, onMessageA
             applying = applying || importing, callInProgress = callInProgress,
             importGeneration = importGeneration,
             bundledReady = bundledReady,
+            readyToneIds = readyToneIds,
             onImport = { if (!importing && !applying && !callInProgress) importPicker.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) },
             notice = preview.error ?: notice, noticeIsError = preview.error != null || noticeIsError,
             onKind = { controller.stop(); kind = it; notice = null },
@@ -158,6 +165,7 @@ fun TonePickerContent(
     onImport: () -> Unit = {},
     importGeneration: Int = 0,
     bundledReady: Boolean = false,
+    readyToneIds: Set<String> = emptySet(),
 ) {
     val context = LocalContext.current
     val scroll = remember(kind) { ScrollState(0) }
@@ -219,10 +227,7 @@ fun TonePickerContent(
                     modifier = Modifier.fillMaxWidth().testTag("tone-notice").semantics { liveRegion = LiveRegionMode.Polite })
             }
             ToneCatalog.forKind(kind).forEach { tone ->
-                val importedReady = if (ToneCatalog.isImported(tone)) {
-                    if (bundledReady) true
-                    else remember(context, tone.id, importGeneration) { ToneFiles.imported(context, tone) != null }
-                } else true
+                val importedReady = !ToneCatalog.isImported(tone) || tone.id in readyToneIds
                 ToneChoiceCard(tone, tone.id == selectedId, preview,
                     previewEnabled = importedReady && !applying && !callInProgress,
                     applyEnabled = importedReady && canWrite && !applying && !callInProgress && tone.id != selectedId,
