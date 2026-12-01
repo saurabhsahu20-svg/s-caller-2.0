@@ -960,11 +960,15 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         Box(Modifier.fillMaxSize().padding(inner)) {
             if (searchOpen) {
                 val foundContacts = remember(indexedContacts, search, access.contacts) {
-                    if (access.contacts) indexedContacts.index.search(search) else emptyList()
+                    if (access.contacts) distinctPeopleCards(indexedContacts.index.search(search)) else emptyList()
                 }
                 val groupedHistory = if (access.history) indexedRecents.index.groups else emptyList()
                 val historyByNumber = if (access.history) indexedRecents.index.byNumber else emptyMap()
-                val foundContactKeys = remember(foundContacts) { foundContacts.mapNotNull { it.canonicalNumber ?: historyNumberKey(it.number) }.toSet() }
+                val foundContactIds = remember(foundContacts) { foundContacts.map { it.id }.toSet() }
+                val foundContactKeys = remember(contacts, foundContactIds) {
+                    contacts.asSequence().filter { it.id in foundContactIds }
+                        .mapNotNull { it.canonicalNumber ?: historyNumberKey(it.number) }.toSet()
+                }
                 val otherGroups = remember(indexedRecents, foundContactKeys, search, access.history) {
                     if (access.history) indexedRecents.index.search(search, foundContactKeys) else emptyList()
                 }
@@ -983,7 +987,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                         if (!access.contacts || !access.history) item {
                             TextButton(onClick = ::showSettings) { Text("Manage contacts and call history access") }
                         }
-                        if (foundContacts.isNotEmpty()) item { SearchSection("Saved numbers", foundContacts.size) }
+                        if (foundContacts.isNotEmpty()) item { SearchSection("Saved contacts", foundContacts.size) }
                         items(foundContacts, key = { "search-contact:${it.id}:${it.number}" }, contentType = { "contact-search" }) { entry ->
                             val key = entry.canonicalNumber ?: historyNumberKey(entry.number)
                             val historyGroup = if (key != null) historyByNumber[key] else null
@@ -1064,7 +1068,9 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                 else -> {
                     val contactsPage = destination != Destination.RECENTS
                     val numberCounts = remember(contacts) { contacts.groupingBy { it.id }.eachCount() }
-                    val availableContacts = if (access.contacts) contacts else emptyList()
+                    val availableContacts = remember(indexedContacts, access.contacts) {
+                        if (access.contacts) distinctPeopleCards(contacts) else emptyList()
+                    }
                     val availableRecents = if (access.history) recents else emptyList()
                     val favoriteContacts = remember(availableContacts, settings.favoriteContactIds) { availableContacts.filter { it.id in settings.favoriteContactIds } }
                     val shownContacts = when {
@@ -1092,7 +1098,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                         destination == Destination.RECENTS && !access.history -> "Allow call history to see your recent calls."
                         contactsPage && !access.contacts -> "Allow Contacts to see your saved people."
                         destination == Destination.RECENTS -> "${shownGroups.size} numbers · ${shownRecents.size} calls"
-                        else -> "${shownContacts.map { it.id }.distinct().size} contacts · ${shownContacts.size} numbers"
+                        else -> "${shownContacts.size} contacts · ${contacts.size} numbers"
                     }
                     LazyColumn(
                         Modifier.fillMaxSize().imePadding(),
@@ -1161,7 +1167,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                                         else -> ListNotice(Symbol.RECENTS, "A fresh start", "Your recent calls appear here after your first conversation.", "Open keypad") { destination = Destination.KEYPAD; selectionMode = false }
                                     }
                                 }
-                                items(shownContacts, key = { "contact:${it.id}:${it.number}" }, contentType = { "contact-card" }) { entry ->
+                                items(shownContacts, key = { "contact:${it.id}" }, contentType = { "contact-card" }) { entry ->
                                     ContactCard(entry, entry.id in settings.favoriteContactIds, numberCounts[entry.id] ?: 1, settings.swipeEnabled,
                                         onCall = { requestCall(entry.number) }, onMessage = { composeMessage(entry.number) },
                                         onDetails = { showContactDetails(entry) },
