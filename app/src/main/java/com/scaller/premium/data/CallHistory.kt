@@ -35,8 +35,10 @@ data class CallHistoryGroup(val key: String, val records: List<RecentCall>) {
     init { require(records.isNotEmpty()) { "A call-history group must contain a record" } }
 
     val latest: RecentCall get() = records.first()
-    val ids: List<Long> get() = records.map { it.id }
-    val counts: CallHistoryCounts get() = callHistoryCounts(records)
+    // A group can contain hundreds of calls. Cache stable IDs/counts just once;
+    // constructing these on every LazyColumn row recomposition caused scroll jank.
+    val ids: List<Long> = records.map { it.id }
+    val counts: CallHistoryCounts = callHistoryCounts(records)
 }
 
 /** Group across call types and dates without inferring identity from a name or number suffix. */
