@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -151,12 +153,14 @@ private fun CallHistoryRow(
     val title = call.name.ifBlank { if (hasNumber) call.number else "Private caller" }
     val count = groupCounts?.total
     val typeColor = historyTypeColor(call.type)
-    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
+    Surface(shape = RoundedCornerShape(18.dp),
+        color = historyRowBackground(call.type)) {
         if (selectionMode) {
             Row(Modifier.fillMaxWidth().toggleable(selected, role = Role.Checkbox, onValueChange = { onSelect() }).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = selected, onCheckedChange = null)
                 Column(Modifier.weight(1f).padding(start = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, fontSize = 17.sp),
+                        color = typeColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (hasNumber && call.number != title) Text(call.number, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(if (count == null) callTypeLabel(call.type) else shortCallCount(count),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -169,21 +173,34 @@ private fun CallHistoryRow(
                 onTap = onDetails, onTapLabel = "View call history for $title",
                 modifier = Modifier.testTag("history-row:$rowKey"),
             ) {
-                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start = 12.dp, end = 2.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().background(historyRowBackground(call.type))
+                    .padding(start = 12.dp, end = 2.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.width(4.dp).height(49.dp).clip(RoundedCornerShape(12.dp))
+                        .background(typeColor).testTag("call-direction-accent:${call.id}"))
+                    Spacer(Modifier.width(8.dp))
                     ContactAvatar(title, size = 44.dp)
                     Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(title, style = MaterialTheme.typography.titleMedium,
-                            color = if (call.type == CallLog.Calls.MISSED_TYPE) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(title,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 23.sp),
+                            color = typeColor, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("call-direction-name:${call.id}"))
                         if (hasNumber && call.number != title) Text(call.number, style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            SIcon(historyTypeSymbol(call.type), Modifier.size(13.dp), typeColor, description = "${callTypeLabel(call.type)} call")
+                            Box(Modifier.size(26.dp).clip(CircleShape)
+                                .background(typeColor.copy(alpha = .17f)), contentAlignment = Alignment.Center) {
+                                SIcon(historyTypeSymbol(call.type), Modifier.size(19.dp), typeColor,
+                                    description = "${callTypeLabel(call.type)} call")
+                            }
                             Text(compactStartLabel(call.timestamp), modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (count != null) Text(shortCallCount(count), style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            if (count != null) Text(shortCallCount(count),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = typeColor, maxLines = 1)
                         }
                     }
                     IconButton(onClick = onCall, enabled = hasNumber, modifier = Modifier.size(48.dp)) {
@@ -353,14 +370,15 @@ fun CallHistoryDetailsSheet(
                 }
             }
             items(orderedHistory, key = { "detail:${it.id}" }) { record ->
-                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f)) {
+                Surface(shape = RoundedCornerShape(16.dp), color = historyRowBackground(record.type)) {
                     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         val typeColor = historyTypeColor(record.type)
-                        Box(Modifier.size(38.dp).clip(CircleShape).background(typeColor.copy(alpha = .12f)), contentAlignment = Alignment.Center) {
-                            SIcon(historyTypeSymbol(record.type), Modifier.size(19.dp), typeColor)
+                        Box(Modifier.size(42.dp).clip(CircleShape).background(typeColor.copy(alpha = .20f)), contentAlignment = Alignment.Center) {
+                            SIcon(historyTypeSymbol(record.type), Modifier.size(25.dp), typeColor)
                         }
                         Column(Modifier.weight(1f).padding(start = 12.dp, end = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(callTypeLabel(record.type), style = MaterialTheme.typography.titleSmall, color = typeColor)
+                            Text(callTypeLabel(record.type), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = typeColor)
                             Text(recordedStartLabel(record.timestamp), style = MaterialTheme.typography.bodySmall)
                             Text(formatRecordedDuration(record.durationSeconds), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -402,11 +420,32 @@ private fun historyTypeSymbol(type: Int): Symbol = when (type) {
     else -> Symbol.INCOMING
 }
 
+/**
+ * High-contrast call direction accents. The underlying cards stay dark and richly tinted,
+ * while symbols and titles stay bright enough to read at small Android font sizes.
+ */
 @Composable
-private fun historyTypeColor(type: Int): Color = when (type) {
-    CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE, CallLog.Calls.BLOCKED_TYPE -> MaterialTheme.colorScheme.error
-    CallLog.Calls.OUTGOING_TYPE -> if (MaterialTheme.colorScheme.surface.luminance() > .5f) Color(0xFF2463B1) else Color(0xFF91BAFA)
-    else -> MaterialTheme.colorScheme.primary
+internal fun historyTypeColor(type: Int): Color {
+    val light = MaterialTheme.colorScheme.surface.luminance() > .5f
+    return when (type) {
+        CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE, CallLog.Calls.BLOCKED_TYPE ->
+            if (light) Color(0xFF990C29) else Color(0xFFFF5B73) // deep ruby red
+        CallLog.Calls.OUTGOING_TYPE -> if (light) Color(0xFF15459A) else Color(0xFF70A7FF) // royal blue
+        CallLog.Calls.INCOMING_TYPE -> if (light) Color(0xFF08623C) else Color(0xFF37D695) // forest green
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+}
+
+@Composable
+internal fun historyRowBackground(type: Int): Color {
+    val light = MaterialTheme.colorScheme.surface.luminance() > .5f
+    return when (type) {
+        CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE, CallLog.Calls.BLOCKED_TYPE ->
+            if (light) Color(0xFFFFE7ED) else Color(0xFF30131D)
+        CallLog.Calls.OUTGOING_TYPE -> if (light) Color(0xFFE8F0FF) else Color(0xFF10243D)
+        CallLog.Calls.INCOMING_TYPE -> if (light) Color(0xFFE4FAEF) else Color(0xFF102D21)
+        else -> MaterialTheme.colorScheme.surface
+    }
 }
 
 private fun groupCountLabel(counts: CallHistoryCounts): String =
