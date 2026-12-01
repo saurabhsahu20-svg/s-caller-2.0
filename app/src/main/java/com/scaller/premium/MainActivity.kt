@@ -848,6 +848,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             onDelete = { requestContactDelete(current) },
             onMerge = { mergeSource = current; mergeError = null; closeContactDetails() },
             onAddNumber = { closeContactDetails(); editPhoto(current) },
+            onRemoveNumber = ::requestNumberDelete,
             onDismiss = ::closeContactDetails,
             busy = contactDeleteBusy || loading, errorMessage = contactDeleteError)
     }
@@ -876,6 +877,10 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             },
             onDismiss = { if (!mergeBusy) { mergeSource = null; mergeError = null } },
         )
+    }
+    numberDeleteRequest?.let { request ->
+        ContactNumberDeleteConfirmationDialog(request = request, busy = contactDeleteBusy,
+            onConfirm = ::confirmNumberDelete, onCancel = ::cancelNumberDelete)
     }
     contactDeleteRequest?.let { request ->
         ContactDeleteConfirmationDialog(name = request.name, numbers = request.numbers,
