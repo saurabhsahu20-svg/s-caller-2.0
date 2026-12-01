@@ -101,6 +101,9 @@ private data class OutgoingRequest(val generation: Long, val number: String, val
     val simPreference: CallingSimPreference)
 private data class OutgoingSimChoice(val request: OutgoingRequest, val accounts: List<DialerAccount>)
 
+/** Swap phonebook and its prepared index atomically after background refresh. */
+private data class IndexedContacts(val contacts: List<ContactEntry>, val index: IndexedContactDirectory)
+
 @Composable
 private fun DialerApp(activity: MainActivity, requestedNumber: String?, requestSequence: Int) {
     val context = LocalContext.current
@@ -150,7 +153,8 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     }
     var search by rememberSaveable { mutableStateOf("") }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
-    var contacts by remember { mutableStateOf<List<ContactEntry>>(emptyList()) }
+    var indexedContacts by remember { mutableStateOf(IndexedContacts(emptyList(), IndexedContactDirectory.EMPTY)) }
+    val contacts = indexedContacts.contacts
     var recents by remember { mutableStateOf<List<RecentCall>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var dataError by remember { mutableStateOf<String?>(null) }
@@ -454,7 +458,8 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                 if (generation != contactDeleteGeneration) return@launch
                 contactDeleteRequest = null
                 if (result.status == ContactDeleteStatus.DELETED) {
-                    contacts = contacts.filterNot { it.id == request.contactId }
+                    val remaining = contacts.filterNot { it.id == request.contactId }
+                    indexedContacts = IndexedContacts(remaining, IndexedContactDirectory.build(remaining))
                     if (request.contactId in preferences.favoriteContactIds) {
                         runCatching { preferences.toggleFavorite(request.contactId) }
                     }
@@ -694,7 +699,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     }
     LaunchedEffect(refresh, access.contacts, access.history) {
         dataError = null
-        if (!access.contacts) contacts = emptyList()
+        if (!access.contacts) indexedContacts = IndexedContacts(emptyList(), IndexedContactDirectory.EMPTY)
         if (!access.history) recents = emptyList()
         loading = true
         try {
@@ -703,13 +708,17 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                     // Independent providers can be slow (especially with thousands of contacts).
                     // Run both on IO concurrently and show recents as soon as their query finishes.
                     val contactTask = async(Dispatchers.IO) {
-                        if (access.contacts) ContactStore.contacts(context) else emptyList()
+                        val saved = if (access.contacts) ContactStore.contacts(context) else emptyList()
+                        // Unicode/T9 normalization happens once off the main thread,
+                        // not on every keypad tap or typed character.
+                        val index = withContext(Dispatchers.Default) { IndexedContactDirectory.build(saved) }
+                        IndexedContacts(saved, index)
                     }
                     val historyTask = async(Dispatchers.IO) {
                         if (access.history) ContactStore.recentCalls(context) else emptyList()
                     }
                     recents = historyTask.await()
-                    contacts = contactTask.await()
+                    indexedContacts = contactTask.await()
                 }
             }.onSuccess { dataError = null }
                 .onFailure { dataError = "Contacts and call history could not be loaded. Check access and try again." }
@@ -946,10 +955,14 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     ) { inner ->
         Box(Modifier.fillMaxSize().padding(inner)) {
             if (searchOpen) {
-                val foundContacts = remember(contacts, search, access.contacts) {
-                    if (access.contacts) searchContactEntries(contacts, search) else emptyList()
+                val foundContacts = remember(indexedContacts, search, access.contacts) {
+                    if (access.contacts) indexedContacts.index.search(search) else emptyList()
                 }
                 val groupedHistory = remember(recents, access.history) { if (access.history) groupCallHistory(recents) else emptyList() }
+                // A map removes the previous per-row O(contacts * history groups) scan.
+                val historyByNumber = remember(groupedHistory) {
+                    groupedHistory.mapNotNull { group -> group.latest.visibleNumberKey()?.let { it to group } }.toMap()
+                }
                 val foundContactKeys = remember(foundContacts) { foundContacts.mapNotNull { it.canonicalNumber ?: historyNumberKey(it.number) }.toSet() }
                 val otherGroups = remember(groupedHistory, foundContactKeys, search) {
                     groupedHistory.filter { group -> group.latest.visibleNumberKey() !in foundContactKeys &&
@@ -973,7 +986,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                         if (foundContacts.isNotEmpty()) item { SearchSection("Saved numbers", foundContacts.size) }
                         items(foundContacts, key = { "search-contact:${it.id}:${it.number}" }) { entry ->
                             val key = entry.canonicalNumber ?: historyNumberKey(entry.number)
-                            val historyGroup = groupedHistory.firstOrNull { it.latest.visibleNumberKey() == key && key != null }
+                            val historyGroup = if (key != null) historyByNumber[key] else null
                             ContactSearchRow(entry, onCall = { digits = entry.number; requestCall(entry.number) },
                                 onMessage = { composeMessage(entry.number) }, swipeEnabled = settings.swipeEnabled,
                                 onDetails = { showContactDetails(entry) },
@@ -998,7 +1011,9 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                 }
             } else when (destination) {
                 Destination.KEYPAD -> {
-                    val matches = remember(contacts, digits, access.contacts) { if (access.contacts) dialerContactMatches(contacts, digits) else emptyList() }
+                    val matches = remember(indexedContacts, digits, access.contacts) {
+                        if (access.contacts) indexedContacts.index.keypad(digits) else emptyList()
+                    }
                     val accountLabel = callingSimSummary(settings.callingSim, accounts, phoneStateAllowed)
                     val lastOutgoing = remember(recents, access.history) {
                         if (access.history) recents.asSequence().filter { it.type == CallLog.Calls.OUTGOING_TYPE && it.numberPresentation == android.telecom.TelecomManager.PRESENTATION_ALLOWED && keypadCallReady(it.number) }
