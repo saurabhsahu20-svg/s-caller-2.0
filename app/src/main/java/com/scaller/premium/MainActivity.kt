@@ -102,7 +102,7 @@ private data class OutgoingRequest(val generation: Long, val number: String, val
 private data class OutgoingSimChoice(val request: OutgoingRequest, val accounts: List<DialerAccount>)
 
 /** Swap phonebook and its prepared index atomically after background refresh. */
-private data class IndexedContacts(val contacts: List<ContactEntry>, val index: IndexedContactDirectory)
+private class IndexedContacts(val contacts: List<ContactEntry>, val index: IndexedContactDirectory)
 
 @Composable
 private fun DialerApp(activity: MainActivity, requestedNumber: String?, requestSequence: Int) {
