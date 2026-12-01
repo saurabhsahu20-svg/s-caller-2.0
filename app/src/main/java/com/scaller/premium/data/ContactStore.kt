@@ -21,6 +21,9 @@ data class ContactEntry(
     val lookupKey: String? = null,
     val lastUpdatedTimestamp: Long = 0,
     val canonicalNumber: String? = null,
+    /** A phone-number Data row has its own ID, separate from the shared aggregate contact ID. */
+    val phoneDataId: Long = -1,
+    val rawContactId: Long = -1,
 )
 
 data class RecentCall(
@@ -48,6 +51,8 @@ object ContactStore {
             ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI,
             ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY,
             ContactsContract.CommonDataKinds.Phone.CONTACT_LAST_UPDATED_TIMESTAMP,
+            ContactsContract.CommonDataKinds.Phone._ID,
+            ContactsContract.CommonDataKinds.Phone.RAW_CONTACT_ID,
         )
         try {
             val rows = mutableListOf<ContactEntry>()
@@ -65,7 +70,8 @@ object ContactStore {
                     if (number.isNotBlank() && seen.add(id to number.filterNot(Char::isWhitespace))) {
                         rows += ContactEntry(id, cursor.getString(1)?.takeIf(String::isNotBlank) ?: number,
                             number, cursor.getString(3), cursor.getString(4), cursor.getLong(5),
-                            canonical.getOrPut(number) { canonicalHistoryNumber(number, country) })
+                            canonical.getOrPut(number) { canonicalHistoryNumber(number, country) },
+                            phoneDataId = cursor.getLong(6), rawContactId = cursor.getLong(7))
                     }
                 }
             }
