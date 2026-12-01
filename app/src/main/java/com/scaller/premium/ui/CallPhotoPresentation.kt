@@ -336,6 +336,24 @@ private fun CallerIdentity(call: CallInfo, onPhoto: Boolean, compact: Boolean, s
                     else -> if (compact) 47.sp else 59.sp
                 }),
             color = colors.onSurface, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        // Only report actual sources; do not assert a Truecaller-style database match.
+        if (call.state == CallStatus.RINGING && !call.isConference) {
+            val label = when (call.callerVerification) {
+                CallerVerification.PASSED -> "Network verified number"
+                CallerVerification.FAILED -> "Caller number verification failed"
+                CallerVerification.NOT_VERIFIED ->
+                    if (!call.savedContactName.isNullOrBlank()) "Saved contact" else "Unknown or unverified number"
+            }
+            val badgeColor = when (call.callerVerification) {
+                CallerVerification.PASSED -> Color(0xFF4DE3A2)
+                CallerVerification.FAILED -> Color(0xFFFF9BA9)
+                CallerVerification.NOT_VERIFIED -> colors.onSurfaceVariant
+            }
+            Spacer(Modifier.height(5.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium,
+                color = badgeColor, textAlign = TextAlign.Center,
+                modifier = Modifier.testTag("caller-identification-badge"))
+        }
         if (call.number.isNotBlank() && call.number != call.displayName &&
             (showNumberWithName || call.savedContactName.isNullOrBlank())) {
             Spacer(Modifier.height(8.dp))
