@@ -278,8 +278,10 @@ internal fun CallPresentation(
                                 }
                             }
                             Spacer(Modifier.height(if (immersive) 20.dp else 32.dp))
-                            if (primary.state != CallStatus.RINGING) {
-                                val controlsEnabled = primary.state !in setOf(CallStatus.DISCONNECTED, CallStatus.DISCONNECTING)
+                            // MultiCallControls only renders for ACTIVE/HOLDING calls.
+                            // Do not draw its rounded, semi-transparent parent while DIALING or CONNECTING:
+                            // an otherwise empty 24dp-tall pill was covering the caller's nose.
+                            if (primary.state == CallStatus.ACTIVE || primary.state == CallStatus.HOLDING) {
                                 Column(
                                     Modifier.fillMaxWidth()
                                         .background(if (immersive) colors.surface.copy(alpha = if (blueGlass) .30f else .36f) else Color.Transparent, RoundedCornerShape(24.dp))
