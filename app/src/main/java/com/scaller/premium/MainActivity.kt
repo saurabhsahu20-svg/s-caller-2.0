@@ -963,9 +963,9 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                     if (access.contacts) indexedContacts.index.search(search) else emptyList()
                 }
                 val groupedHistory = if (access.history) indexedRecents.index.groups else emptyList()
-                val historyByNumber = indexedRecents.index.byNumber
+                val historyByNumber = if (access.history) indexedRecents.index.byNumber else emptyMap()
                 val foundContactKeys = remember(foundContacts) { foundContacts.mapNotNull { it.canonicalNumber ?: historyNumberKey(it.number) }.toSet() }
-                val otherGroups = remember(indexedRecents, foundContactKeys, search) {
+                val otherGroups = remember(indexedRecents, foundContactKeys, search, access.history) {
                     if (access.history) indexedRecents.index.search(search, foundContactKeys) else emptyList()
                 }
                 LazyColumn(Modifier.fillMaxSize().imePadding().testTag("contact-search-results"),
