@@ -2,6 +2,8 @@ package com.scaller.premium.ui
 
 import android.provider.CallLog
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
@@ -25,11 +27,13 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.scaller.premium.data.*
+import com.scaller.premium.telecom.DialerActions
 import java.time.Instant
 import java.time.LocalDate
 import java.time.format.FormatStyle
@@ -241,17 +245,33 @@ fun CallHistoryDetailsSheet(
 ) {
     val counts = callHistoryCounts(history)
     val orderedHistory = remember(history) { history.sortedWith(compareByDescending<RecentCall> { it.timestamp }.thenByDescending { it.id }) }
+    val context = LocalContext.current
+    val phoneAccountLabels = remember(history, context) {
+        val reported = DialerActions.availableAccounts(context).associateBy { it.handle.id }
+        orderedHistory.mapNotNull { it.phoneAccountId }.distinct().mapIndexed { index, id ->
+            val account = reported[id]
+            // Only claim a SIM slot when Android supplied a verified slot.
+            val slot = account?.detail?.split(" · ")?.firstOrNull { it.matches(Regex("SIM [0-9]+")) }
+            id to (slot ?: account?.label?.takeIf(String::isNotBlank) ?: "Phone line ${index + 1}")
+        }
+    }
+    var selectedAccountId by remember(call.id) { mutableStateOf<String?>(null) }
+    val visibleHistory = remember(orderedHistory, selectedAccountId) {
+        filterHistoryByPhoneAccount(orderedHistory, selectedAccountId)
+    }
+    val days = remember(visibleHistory) { historyByCalendarDay(visibleHistory) }
+    var expandedRecordId by remember(call.id) { mutableStateOf<Long?>(null) }
     val hasNumber = call.visibleNumberKey() != null
     val title = contact?.name ?: call.name.ifBlank { if (hasNumber) call.number else "Private caller" }
     var menuExpanded by remember(call.id) { mutableStateOf(false) }
     var showRecordedDetails by remember(call.id) { mutableStateOf(false) }
     var selectingHistory by remember(call.id) { mutableStateOf(false) }
     var selectedHistoryIds by remember(call.id, history) { mutableStateOf<Set<Long>>(emptySet()) }
-    val maximumHeight = (LocalConfiguration.current.screenHeightDp * .84f).dp
+    val maximumHeight = (LocalConfiguration.current.screenHeightDp * .96f).dp
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = maximumHeight).testTag("history-details-list"),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "detail-heading") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ContactAvatar(title, contact?.photoUri, 48.dp, revision = contact?.lastUpdatedTimestamp ?: 0)
@@ -302,6 +322,32 @@ fun CallHistoryDetailsSheet(
                     }
                 }
             }
+            item(key = "detail-sim-filters") {
+                Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = selectedAccountId == null,
+                            onClick = { selectedAccountId = null; expandedRecordId = null },
+                            label = { Text("All") },
+                            modifier = Modifier.testTag("history-sim-all").heightIn(min = 48.dp)
+                        )
+                        phoneAccountLabels.forEach { (id, label) ->
+                            FilterChip(
+                                selected = selectedAccountId == id,
+                                onClick = { selectedAccountId = id; expandedRecordId = null },
+                                label = { Text(label) },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            )
+                        }
+                    }
+                    if (phoneAccountLabels.isEmpty()) Text(
+                        "SIM filters appear when Android provides call-log SIM information.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             if (showRecordedDetails) item(key = "recorded-times") {
                 Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -315,8 +361,8 @@ fun CallHistoryDetailsSheet(
                 }
             }
             item(key = "history-counts") {
-                Text(if (hasNumber) "All calls · ${counts.total}" else "This call", style = MaterialTheme.typography.titleMedium)
-                Text(groupCountLabel(counts), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Text(if (hasNumber) "All calls · ${visibleHistory.size}" else "This call", style = MaterialTheme.typography.titleMedium)
+                Text(groupCountLabel(callHistoryCounts(visibleHistory)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp))
                 if (onDeleteSelected != null) {
                     Spacer(Modifier.height(10.dp))
@@ -336,8 +382,8 @@ fun CallHistoryDetailsSheet(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             OutlinedButton(onClick = {
-                                selectedHistoryIds = if (selectedHistoryIds.size == orderedHistory.size) emptySet()
-                                    else orderedHistory.map { it.id }.toSet()
+                                selectedHistoryIds = if (selectedHistoryIds.size == visibleHistory.size) emptySet()
+                                    else visibleHistory.map { it.id }.toSet()
                             }, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("history-select-all")) {
                                 Text(if (selectedHistoryIds.size == orderedHistory.size) "Clear all" else "Select all")
                             }
@@ -355,28 +401,97 @@ fun CallHistoryDetailsSheet(
                     }
                 }
             }
-            items(orderedHistory, key = { "detail:${it.id}" }) { record ->
-                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f)) {
-                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val typeColor = historyTypeColor(record.type)
-                        Box(Modifier.size(38.dp).clip(CircleShape).background(typeColor.copy(alpha = .12f)), contentAlignment = Alignment.Center) {
-                            SIcon(historyTypeSymbol(record.type), Modifier.size(23.dp), typeColor)
-                        }
-                        Column(Modifier.weight(1f).padding(start = 12.dp, end = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(callTypeLabel(record.type), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = typeColor)
-                            Text(recordedStartLabel(record.timestamp), style = MaterialTheme.typography.bodySmall)
-                            Text(formatRecordedDuration(record.durationSeconds), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (selectingHistory && onDeleteSelected != null) {
-                            Checkbox(checked = record.id in selectedHistoryIds,
-                                onCheckedChange = { checked ->
-                                    selectedHistoryIds = if (checked) selectedHistoryIds + record.id
-                                        else selectedHistoryIds - record.id
-                                }, modifier = Modifier.size(48.dp).testTag("history-select:${record.id}"))
-                        } else if (onDeleteRecord != null) IconButton(onClick = { onDeleteRecord(record) },
-                            modifier = Modifier.size(48.dp).testTag("history-record-delete:${record.id}")) {
-                            SIcon(Symbol.DELETE, Modifier.size(18.dp), MaterialTheme.colorScheme.error,
-                                description = "Delete this ${callTypeLabel(record.type).lowercase()} call from ${recordedStartLabel(record.timestamp)}")
+            days.forEach { day ->
+                item(key = "day-header:${day.date}") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                        shape = RoundedCornerShape(topStart = 17.dp, topEnd = 17.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .58f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
+                    ) {
+                        Text(
+                            callHistoryDayLabel(day.date),
+                            modifier = Modifier.padding(horizontal = 17.dp, vertical = 17.dp),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                items(day.records, key = { "detail:${it.id}" }) { record ->
+                    val color = historyTypeColor(record.type)
+                    val isMissed = record.type == CallLog.Calls.MISSED_TYPE
+                    val label = record.phoneAccountId?.let { id ->
+                        phoneAccountLabels.firstOrNull { it.first == id }?.second
+                    } ?: "SIM unknown"
+                    val time = remember(record.timestamp) {
+                        if (record.timestamp <= 0L) "--:--"
+                        else DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+                            .withZone(ZoneId.systemDefault())
+                            .format(Instant.ofEpochMilli(record.timestamp))
+                    }
+                    val expanded = expandedRecordId == record.id
+                    Surface(
+                        shape = RoundedCornerShape(bottomStart = if (record == day.records.last()) 17.dp else 0.dp,
+                            bottomEnd = if (record == day.records.last()) 17.dp else 0.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .40f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
+                    ) {
+                        Column {
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clickable(enabled = !selectingHistory) {
+                                        expandedRecordId = if (expanded) null else record.id
+                                    }
+                                    .testTag("history-call:${record.id}")
+                                    .padding(start = 14.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                SIcon(historyTypeSymbol(record.type), Modifier.size(22.dp),
+                                    if (isMissed) color else MaterialTheme.colorScheme.onSurfaceVariant)
+                                Column(Modifier.weight(1f).padding(start = 18.dp, end = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(time, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                                    Text(
+                                        "$label · ${callTypeLabel(record.type)} · " +
+                                            (record.number.takeIf { record.visibleNumberKey() != null } ?: "Private"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (record.durationSeconds > 0 && !isMissed) Text(
+                                    formatRecordedDuration(record.durationSeconds),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (selectingHistory && onDeleteSelected != null) {
+                                    Checkbox(
+                                        checked = record.id in selectedHistoryIds,
+                                        onCheckedChange = { checked ->
+                                            selectedHistoryIds = if (checked) selectedHistoryIds + record.id
+                                                else selectedHistoryIds - record.id
+                                        },
+                                        modifier = Modifier.size(48.dp).testTag("history-select:${record.id}")
+                                    )
+                                } else if (onDeleteRecord != null) IconButton(
+                                    onClick = { onDeleteRecord(record) },
+                                    modifier = Modifier.size(48.dp).testTag("history-record-delete:${record.id}")
+                                ) {
+                                    SIcon(Symbol.DELETE, Modifier.size(18.dp), MaterialTheme.colorScheme.error,
+                                        description = "Delete this ${callTypeLabel(record.type).lowercase()} call from ${recordedStartLabel(record.timestamp)}")
+                                }
+                            }
+                            if (expanded) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .3f))
+                                Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    DetailValue("Call direction", callTypeLabel(record.type))
+                                    DetailValue("Recorded at", recordedStartLabel(record.timestamp))
+                                    DetailValue("Call duration", formatRecordedDuration(record.durationSeconds))
+                                    DetailValue("Approximate end time",
+                                        approximateCallEnd(record)?.let(::recordedStartLabel) ?: "Not recorded")
+                                }
+                            }
                         }
                     }
                 }
