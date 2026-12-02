@@ -48,8 +48,10 @@ private class IncomingGestureState {
 
 /**
  * A physical right/left slide from the centre answers/rejects one ringing call.
- * An action commits only after release; taps, extra pointers, cancellation and
- * vertical scrolls cannot act. Call/capability changes discard an in-flight drag.
+ * A deliberate right slide answers as soon as it passes the threshold (without
+ * requiring finger release). Decline still requires release for safety. Taps,
+ * short swipes, extra pointers and vertical scrolls cannot act; a changed call
+ * cancels an unfinished drag.
  */
 @Composable
 fun IncomingCallSlider(
@@ -73,9 +75,9 @@ fun IncomingCallSlider(
     var widthPx by remember { mutableIntStateOf(0) }
     val thumbRadius = with(density) { 40.dp.toPx() }
     val edgeInset = with(density) { 42.dp.toPx() }
-    val minimumTravel = with(density) { 64.dp.toPx() }
+    val minimumTravel = with(density) { 48.dp.toPx() }
     val maxTravel = (widthPx / 2f - edgeInset).coerceAtLeast(1f)
-    val threshold = (maxTravel * .74f).coerceAtLeast(minimumTravel).coerceAtMost(maxTravel * .9f)
+    val threshold = (maxTravel * .60f).coerceAtLeast(minimumTravel).coerceAtMost(maxTravel * .85f)
     val canInteract = enabled && !operationInProgress && !gesture.sent
     val direction = when {
         gesture.withinTrack && gesture.distance >= threshold && answerEnabled -> 1
@@ -129,6 +131,8 @@ fun IncomingCallSlider(
                                 if (!change.pressed) {
                                     if (horizontal && event.type == PointerEventType.Release && change.previousPressed && abs(y) <= thumbRadius) {
                                         change.consume()
+                                        // Answer may already have been sent at the right threshold;
+                                        // dispatch() guards duplicate requests from release.
                                         if (x >= threshold) dispatch(true)
                                         else if (x <= -threshold) dispatch(false)
                                     }
@@ -150,6 +154,11 @@ fun IncomingCallSlider(
                                     }
                                     if (next != 0 && next != armed) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                                     armed = next
+                                    if (next == 1 && dispatch(true)) {
+                                        // Do not wait for ACTION_UP. The controller will safely
+                                        // validate this exact still-ringing call and handle Hold.
+                                        break
+                                    }
                                 }
                             }
                         } finally {
@@ -207,7 +216,7 @@ fun IncomingCallSlider(
         }
         Text(when {
             operationInProgress || gesture.sent -> "Updating call…"
-            direction == 1 -> "Release to ${answerLabel.lowercase()}"
+            direction == 1 -> "Answering…"
             direction == -1 -> "Release to decline"
             else -> "Slide the phone icon"
         }, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
