@@ -35,6 +35,8 @@ data class RecentCall(
     val durationSeconds: Long,
     val numberPresentation: Int = TelecomManager.PRESENTATION_ALLOWED,
     val canonicalNumber: String? = null,
+    /** Android CallLog phone-account ID; absent on some carriers/OEMs. */
+    val phoneAccountId: String? = null,
 )
 
 internal data class CallerIdentity(val name: String, val photoUri: String?)
@@ -91,6 +93,7 @@ object ContactStore {
             CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION,
             CallLog.Calls.NUMBER_PRESENTATION,
             CallLog.Calls.COUNTRY_ISO,
+            CallLog.Calls.PHONE_ACCOUNT_ID,
         )
         val rows = mutableListOf<RecentCall>()
         val defaultCountry = defaultHistoryCountry(context)
@@ -98,10 +101,19 @@ object ContactStore {
         coroutineContext.ensureActive()
         // Read the history actually available from Android, without an arbitrary cap.
         // Provider failures propagate to the UI instead of pretending the history is empty.
-        val cursor = context.contentResolver.query(
-            CallLog.Calls.CONTENT_URI, projection, null, null,
-            "${CallLog.Calls.DATE} DESC, ${CallLog.Calls._ID} DESC",
-        ) ?: throw IllegalStateException("Call history is temporarily unavailable. Please try again.")
+        val cursor = try {
+            context.contentResolver.query(
+                CallLog.Calls.CONTENT_URI, projection, null, null,
+                "${CallLog.Calls.DATE} DESC, ${CallLog.Calls._ID} DESC",
+            )
+        } catch (_: IllegalArgumentException) {
+            // Some vendor providers do not expose PHONE_ACCOUNT_ID. Keep every
+            // call rather than failing the entire history query for SIM filters.
+            context.contentResolver.query(
+                CallLog.Calls.CONTENT_URI, projection.dropLast(1).toTypedArray(), null, null,
+                "${CallLog.Calls.DATE} DESC, ${CallLog.Calls._ID} DESC",
+            )
+        } ?: throw IllegalStateException("Call history is temporarily unavailable. Please try again.")
         cursor.use {
             while (cursor.moveToNext()) {
                 coroutineContext.ensureActive()
@@ -110,10 +122,14 @@ object ContactStore {
                 val name = if (allowed) cursor.getString(1)?.takeIf(String::isNotBlank) ?: number.ifBlank { "Unknown caller" }
                     else "Private caller"
                 val country = historyCountryIso(cursor.getString(7)) ?: defaultCountry
+                val accountColumn = cursor.getColumnIndex(CallLog.Calls.PHONE_ACCOUNT_ID)
+                val accountId = if (accountColumn >= 0 && !cursor.isNull(accountColumn))
+                    cursor.getString(accountColumn)?.takeIf(String::isNotBlank) else null
                 rows += RecentCall(cursor.getLong(0), name, number, cursor.getInt(3),
                     if (cursor.isNull(4)) 0 else cursor.getLong(4),
                     if (cursor.isNull(5)) -1 else cursor.getLong(5), cursor.getInt(6),
-                    if (allowed) canonical.getOrPut(number to country) { canonicalHistoryNumber(number, country) } else null)
+                    if (allowed) canonical.getOrPut(number to country) { canonicalHistoryNumber(number, country) } else null,
+                    phoneAccountId = accountId)
             }
         }
         rows
