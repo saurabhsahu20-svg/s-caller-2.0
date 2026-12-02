@@ -34,11 +34,19 @@ object ToneDefaults {
         try {
             val uri = ToneUris.forTone(context.packageName, tone)
             // Validate the source before changing any system default. Android also checks this MIME.
-            check(context.contentResolver.getType(uri) == "audio/wav")
+            val imported = ToneCatalog.isImported(tone)
+            if (imported && ToneFiles.imported(context, tone) == null)
+                return@withContext ToneApplyResult(ToneApplyStatus.FAILED,
+                    "Import the 30-second MP3 first, then tap Set ringtone.")
+            check(context.contentResolver.getType(uri) == if (imported) "audio/mpeg" else "audio/wav")
             context.contentResolver.openInputStream(uri).use { input ->
                 check(input != null)
                 val header = ByteArray(12)
-                check(input.read(header) == 12 && header.copyOfRange(0, 4).toString(Charsets.US_ASCII) == "RIFF")
+                val count = input.read(header)
+                check(if (imported) count >= 3 &&
+                    (header.copyOfRange(0, 3).toString(Charsets.US_ASCII) == "ID3" ||
+                        (header[0].toInt() and 255 == 255 && (header[1].toInt() and 224) == 224))
+                    else count == 12 && header.copyOfRange(0, 4).toString(Charsets.US_ASCII) == "RIFF")
             }
             RingtoneManager.setActualDefaultRingtoneUri(context, type(tone.kind), uri)
             if (currentId(context, tone.kind) != tone.id) {

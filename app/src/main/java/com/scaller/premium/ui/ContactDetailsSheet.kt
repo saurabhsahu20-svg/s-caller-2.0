@@ -37,6 +37,7 @@ fun ContactDetailsSheet(
     onMessage: (String) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onMerge: () -> Unit = {},
     onDismiss: () -> Unit,
     busy: Boolean = false,
     errorMessage: String? = null,
@@ -95,6 +96,10 @@ fun ContactDetailsSheet(
                 OutlinedButton(onClick = onEdit, enabled = !busy,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("contact-details-edit")) {
                     Text("Edit contact")
+                }
+                OutlinedButton(onClick = onMerge, enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("contact-details-merge")) {
+                    Text("Merge with another contact")
                 }
                 OutlinedButton(onClick = onDelete, enabled = !busy,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),

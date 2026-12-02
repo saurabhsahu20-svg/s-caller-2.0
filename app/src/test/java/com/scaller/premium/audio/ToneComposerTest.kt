@@ -10,20 +10,21 @@ import org.junit.Test
 
 class ToneComposerTest {
     @Test
-    fun catalogOffersFiveDistinctChoicesForEachPurpose() {
-        assertEquals(5, ToneCatalog.forKind(ToneKind.RINGTONE).size)
+    fun catalogOffersTenImportedCallingTonesAndFiveNotificationTones() {
+        assertEquals(10, ToneCatalog.forKind(ToneKind.RINGTONE).size)
         assertEquals(5, ToneCatalog.forKind(ToneKind.NOTIFICATION).size)
-        assertEquals(10, ToneCatalog.all.map { it.id }.toSet().size)
-        assertEquals(10, ToneCatalog.all.map { it.title }.toSet().size)
+        assertEquals(15, ToneCatalog.all.map { it.id }.toSet().size)
+        assertEquals(15, ToneCatalog.all.map { it.title }.toSet().size)
         assertTrue(ToneCatalog.all.all { it.id.matches(Regex("[a-z_]+")) })
-        assertTrue(ToneCatalog.forKind(ToneKind.RINGTONE).all { it.durationMillis in 7_000..10_000 })
+        assertTrue(ToneCatalog.forKind(ToneKind.RINGTONE).all { it.durationMillis == 30_000 })
+        assertTrue(ToneCatalog.importedRingtones.all { ToneCatalog.expectedFileName(it)?.endsWith("_30s.mp3") == true })
         assertTrue(ToneCatalog.forKind(ToneKind.NOTIFICATION).all { it.durationMillis in 800..1_600 })
     }
 
     @Test
     fun allAudioHasValidPcmHeadersDistinctSoundAndBoundedSmoothSamples() {
         val hashes = mutableSetOf<String>()
-        for (tone in ToneCatalog.all) {
+        for (tone in ToneCatalog.notificationTones + ToneCatalog.retiredRingtones) {
             val bytes = ToneComposer.compose(tone)
             val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
             assertEquals(ToneComposer.byteCount(tone), bytes.size)
@@ -47,7 +48,7 @@ class ToneComposerTest {
             assertEquals("The file ends smoothly", 0, samples.last())
             hashes += MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         }
-        assertEquals("Each choice has different audio, not just a different title", 10, hashes.size)
+        assertEquals("Each generated legacy WAV is unique", 10, hashes.size)
     }
 
     @Test
@@ -60,8 +61,8 @@ class ToneComposerTest {
 
     @Test
     fun callerCannotRequestAnUnknownOrUnboundedComposition() {
-        val known = ToneCatalog.all.first()
-        for (invalid in listOf(known.copy(id = "../private"), known.copy(durationMillis = Int.MAX_VALUE), known.copy(kind = ToneKind.NOTIFICATION))) {
+        val known = ToneCatalog.notificationTones.first()
+        for (invalid in listOf(known.copy(id = "../private"), known.copy(durationMillis = Int.MAX_VALUE), known.copy(kind = ToneKind.RINGTONE))) {
             assertThrows(IllegalArgumentException::class.java) { ToneComposer.compose(invalid) }
         }
     }

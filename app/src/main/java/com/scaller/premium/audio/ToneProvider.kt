@@ -16,8 +16,10 @@ import java.io.FileNotFoundException
 object ToneUris {
     fun forTone(packageName: String, tone: ToneSpec): Uri {
         require(ToneCatalog.find(tone.id) == tone)
+        val imported = ToneCatalog.isImported(tone)
         return Uri.Builder().scheme("content").authority("$packageName.tones")
-            .appendPath(ToneCatalog.VERSION).appendPath("${tone.id}.wav").build()
+            .appendPath(if (imported) ToneCatalog.IMPORT_VERSION else ToneCatalog.VERSION)
+            .appendPath("${tone.id}.${if (imported) "mp3" else "wav"}").build()
     }
 
     fun read(packageName: String, uri: Uri?): ToneSpec? {
@@ -30,8 +32,12 @@ object ToneUris {
         } else authority
         if (provider != "$packageName.tones") return null
         val parts = uri.pathSegments
-        if (parts.size != 2 || parts[0] != ToneCatalog.VERSION || !parts[1].endsWith(".wav")) return null
-        return ToneCatalog.find(parts[1].removeSuffix(".wav"))
+        if (parts.size != 2) return null
+        val imported = parts[0] == ToneCatalog.IMPORT_VERSION && parts[1].endsWith(".mp3")
+        val legacy = parts[0] == ToneCatalog.VERSION && parts[1].endsWith(".wav")
+        if (!imported && !legacy) return null
+        val id = parts[1].removeSuffix(if (imported) ".mp3" else ".wav")
+        return ToneCatalog.find(id)?.takeIf { ToneCatalog.isImported(it) == imported }
     }
 }
 
@@ -39,7 +45,9 @@ object ToneUris {
 class ToneProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
-    override fun getType(uri: Uri): String? = tone(uri)?.let { "audio/wav" }
+    override fun getType(uri: Uri): String? = tone(uri)?.let {
+        if (ToneCatalog.isImported(it)) "audio/mpeg" else "audio/wav"
+    }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (mode != "r") throw FileNotFoundException("S Caller tones are read-only")
@@ -56,11 +64,11 @@ class ToneProvider : ContentProvider() {
         return MatrixCursor(columns.toTypedArray(), 1).apply {
             addRow(columns.map<String, Any> { column ->
                 when (column) {
-                    OpenableColumns.DISPLAY_NAME -> "S Caller - ${selected.title}.wav"
-                    OpenableColumns.SIZE -> ToneComposer.byteCount(selected).toLong()
+                    OpenableColumns.DISPLAY_NAME -> "S Caller - ${selected.title}.${if (ToneCatalog.isImported(selected)) "mp3" else "wav"}"
+                    OpenableColumns.SIZE -> ToneFiles.size(context ?: error("Provider unavailable"), selected)
                     MediaStore.Audio.Media._ID -> (ToneCatalog.all.indexOf(selected) + 1).toLong()
                     MediaStore.Audio.Media.TITLE -> selected.title
-                    MediaStore.Audio.Media.MIME_TYPE -> "audio/wav"
+                    MediaStore.Audio.Media.MIME_TYPE -> if (ToneCatalog.isImported(selected)) "audio/mpeg" else "audio/wav"
                     MediaStore.Audio.Media.DURATION -> selected.durationMillis.toLong()
                     MediaStore.Audio.Media.IS_RINGTONE -> if (selected.kind == ToneKind.RINGTONE) 1 else 0
                     MediaStore.Audio.Media.IS_NOTIFICATION -> if (selected.kind == ToneKind.NOTIFICATION) 1 else 0
@@ -88,6 +96,10 @@ object ToneFiles {
     @Synchronized
     fun generated(context: Context, tone: ToneSpec): File {
         require(ToneCatalog.find(tone.id) == tone) { "Unknown tone" }
+        if (ToneCatalog.isImported(tone)) {
+            return imported(context, tone)
+                ?: throw FileNotFoundException("Import this music tone from your phone first")
+        }
         val storage = context.createDeviceProtectedStorageContext()
         val directory = File(storage.filesDir, "original_tones_${ToneCatalog.VERSION}")
         check(directory.isDirectory || directory.mkdirs()) { "Tone storage is unavailable" }
@@ -103,6 +115,22 @@ object ToneFiles {
             throw error
         }
         return file
+    }
+
+    fun size(context: Context, tone: ToneSpec): Long =
+        if (ToneCatalog.isImported(tone)) imported(context, tone)?.length() ?: 0L
+        else ToneComposer.byteCount(tone).toLong()
+
+    fun imported(context: Context, tone: ToneSpec): File? {
+        if (!ToneCatalog.isImported(tone)) return null
+        val dir = File(context.createDeviceProtectedStorageContext().filesDir, "imported_tones_${ToneCatalog.IMPORT_VERSION}")
+        val file = File(dir, "${tone.id}.mp3")
+        return file.takeIf { it.isFile && it.length() in 20_000L..2_200_000L &&
+            runCatching { it.inputStream().use { input ->
+                val prefix = ByteArray(3)
+                input.read(prefix) == 3 && (String(prefix, Charsets.US_ASCII) == "ID3" ||
+                    ((prefix[0].toInt() and 0xff) == 0xff && (prefix[1].toInt() and 0xe0) == 0xe0))
+            } }.getOrDefault(false) }
     }
 
     private fun validHeader(file: File): Boolean = runCatching {

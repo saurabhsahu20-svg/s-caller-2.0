@@ -75,8 +75,72 @@ fun SettingsScreen(
         CallingSimSettingsCard(settings.callingSim, accounts, phoneStatePermission, onChooseCallingSim, onPhoneStatePermission)
         NetworkSimSettingsCard(networkSimDefaults, onSmsSim, onDataSim, onPhoneStatePermission)
 
+        SectionLabel("INCOMING CALL DISPLAY")
+        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Caller name and number", style = MaterialTheme.typography.titleMedium)
+                Text("A saved contact photo fills the incoming call screen. Choose which details appear above it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                listOf(true to "Name + number", false to "Name only").forEach { (value, label) ->
+                    Row(Modifier.fillMaxWidth().selectable(
+                        selected = settings.showNumberWithName == value,
+                        role = Role.RadioButton,
+                        onClick = { preferences.showNumberWithName = value },
+                    ).heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = settings.showNumberWithName == value, onClick = null)
+                        Spacer(Modifier.width(10.dp))
+                        Text(label, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                Text("Unknown or unsaved numbers still appear, so you can identify the caller.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        SectionLabel("OUTGOING & ACTIVE CALL STYLE")
+        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Outgoing call screen", style = MaterialTheme.typography.titleMedium)
+                Text("Choose a design for calls you make and calls already connected. Incoming calls keep their existing layout.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                listOf(
+                    Triple("photo", "Full Photo", "Full-screen saved contact photo with compact controls. No photo uses the usual fallback."),
+                    Triple("glass", "Blue Glass", "Deep ocean-blue gradient, large name and clean lower controls. Works without a photo."),
+                ).forEach { (value, label, description) ->
+                    Row(Modifier.fillMaxWidth().selectable(
+                        selected = settings.outgoingCallStyle == value, role = Role.RadioButton,
+                        onClick = { preferences.outgoingCallStyle = value },
+                    ).heightIn(min = 60.dp).testTag("outgoing-style:$value"),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = settings.outgoingCallStyle == value, onClick = null)
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text(label, style = MaterialTheme.typography.titleSmall)
+                            Text(description, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+
+        SectionLabel("CALLER NAME SIZE")
+        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Caller name size", style = MaterialTheme.typography.titleMedium)
+                Text("Default is larger and easy to read. Small and Large are available when you prefer a different size.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("small" to "Small", "default" to "Default", "large" to "Large").forEach { (value, label) ->
+                        FilterChip(
+                            selected = settings.callerNameSize == value,
+                            onClick = { preferences.callerNameSize = value },
+                            label = { Text(label) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        )
+                    }
+                }
+            }
+        }
+
         SectionLabel("SOUNDS")
-        SettingRow(Symbol.BELL, "Ringtones & message tones", "5 ringtones · 5 message tones · Preview and choose", null, onManageTones)
+        SettingRow(Symbol.BELL, "Ringtones & message tones", "10 imported 30-second ringtones · 5 message tones", null, onManageTones)
 
         SectionLabel("APPEARANCE")
         val appearances = listOf(
