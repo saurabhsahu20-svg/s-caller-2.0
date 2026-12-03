@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.CancellationSignal
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.CallLog
@@ -58,10 +59,14 @@ import com.scaller.premium.telecom.normalizeOutgoingNumber
 import com.scaller.premium.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 class MainActivity : ComponentActivity() {
     private var requestedNumber by mutableStateOf<String?>(null)
@@ -158,8 +163,17 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     val contacts = indexedContacts.contacts
     var indexedRecents by remember { mutableStateOf(IndexedRecents(emptyList(), IndexedCallHistory.EMPTY)) }
     val recents = indexedRecents.calls
-    var loading by remember { mutableStateOf(true) }
+    // Do not gate Recents behind a slow Contacts provider, or the reverse.
+    var loadingHistory by remember { mutableStateOf(true) }
+    var loadingContacts by remember { mutableStateOf(true) }
     var dataError by remember { mutableStateOf<String?>(null) }
+    var contactsError by remember { mutableStateOf<String?>(null) }
+    var historyIncomplete by remember { mutableStateOf(false) }
+    var loadGeneration by remember { mutableLongStateOf(0L) }
+    // Provider query() can block inside an OEM process; keep it outside the
+    // LaunchedEffect job so UI timeouts do not inherit that blocking worker.
+    val providerScope = remember { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
+    DisposableEffect(providerScope) { onDispose { providerScope.cancel() } }
     // Editable digits may be restored; an executable call request must not be.
     var callGeneration by remember { mutableLongStateOf(0) }
     var pendingCall by remember { mutableStateOf<OutgoingRequest?>(null) }
@@ -421,7 +435,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         detailContact = contact
     }
     fun requestNumberDelete(entry: ContactEntry) {
-        if (contactDeleteBusy || loading) return
+        if (contactDeleteBusy || loadingContacts) return
         invalidateOutgoingRequest()
         clearEditorFocus()
         contactDeleteRequest = null
@@ -492,7 +506,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         }
     }
     fun requestContactDelete(contact: ContactEntry) {
-        if (contactDeleteBusy || loading || contactPermissionTarget != null) return
+        if (contactDeleteBusy || loadingContacts || contactPermissionTarget != null) return
         invalidateOutgoingRequest()
         clearEditorFocus()
         contactDeleteRequest = null
@@ -646,7 +660,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         }
         val confirmed = ids.distinct().sorted()
         val available = recents.map { it.id }.toHashSet()
-        if (loading || dataError != null || confirmed.isEmpty() || confirmed.any { it <= 0 || it !in available }) {
+        if (loadingHistory || dataError != null || confirmed.isEmpty() || confirmed.any { it <= 0 || it !in available }) {
             message("Call history changed. Refresh and select the entries again.")
             return
         }
@@ -664,7 +678,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         if (deletingHistory) return
         val confirmed = pendingDeleteIds.toList()
         val available = recents.map { it.id }.toHashSet()
-        if (loading || dataError != null || confirmed.isEmpty() || confirmed.any { it !in available }) {
+        if (loadingHistory || dataError != null || confirmed.isEmpty() || confirmed.any { it !in available }) {
             cancelDelete()
             message("Call history changed. Refresh and select the entries again.")
             return
@@ -781,54 +795,96 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         outgoingDispatchGuard.observe(callState.calls.map { it.id }.toSet())
     }
     LaunchedEffect(refresh, access.contacts, access.history) {
+        val generation = ++loadGeneration
         dataError = null
+        contactsError = null
+        historyIncomplete = false
         if (!access.contacts) indexedContacts = IndexedContacts(emptyList(), IndexedContactDirectory.EMPTY)
         if (!access.history) indexedRecents = IndexedRecents(emptyList(), IndexedCallHistory.EMPTY)
-        loading = true
-        try {
-            deviceQuery {
-                coroutineScope {
-                    // Independent providers can be slow (especially with thousands of contacts).
-                    // Run both on IO concurrently and show recents as soon as their query finishes.
-                    val contactTask = async(Dispatchers.IO) {
-                        val saved = if (access.contacts) ContactStore.contacts(context) else emptyList()
-                        // Unicode/T9 normalization happens once off the main thread,
-                        // not on every keypad tap or typed character.
-                        val index = withContext(Dispatchers.Default) { IndexedContactDirectory.build(saved) }
-                        IndexedContacts(saved, index)
+        loadingContacts = access.contacts
+        loadingHistory = access.history
+
+        if (access.history) launch {
+            val cancellationSignal = CancellationSignal()
+            val historyTask = providerScope.async {
+                val fetched = ContactStore.recentCalls(context, cancellationSignal) { firstPage ->
+                    val earlyIndex = withContext(Dispatchers.Default) { IndexedCallHistory.build(firstPage) }
+                    withContext(Dispatchers.Main.immediate) {
+                        if (loadGeneration == generation) {
+                            indexedRecents = IndexedRecents(firstPage, earlyIndex)
+                        }
                     }
-                    val historyTask = async(Dispatchers.IO) {
-                        val fetched = if (access.history) ContactStore.recentCalls(context) else emptyList()
-                        val index = withContext(Dispatchers.Default) { IndexedCallHistory.build(fetched) }
-                        IndexedRecents(fetched, index)
-                    }
-                    indexedRecents = historyTask.await()
-                    indexedContacts = contactTask.await()
                 }
-            }.onSuccess { dataError = null }
-                .onFailure { dataError = "Contacts and call history could not be loaded. Check access and try again." }
-        } finally {
-            loading = false
+                val index = withContext(Dispatchers.Default) { IndexedCallHistory.build(fetched) }
+                IndexedRecents(fetched, index)
+            }
+            try {
+                val fresh = withTimeout(12_000L) { historyTask.await() }
+                if (loadGeneration == generation) indexedRecents = fresh
+            } catch (_: TimeoutCancellationException) {
+                if (loadGeneration == generation) {
+                    if (indexedRecents.calls.isEmpty())
+                        dataError = "Call history took too long to load. Tap Try again, or check Call log access in Settings."
+                    else historyIncomplete = true
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (loadGeneration == generation) {
+                    if (indexedRecents.calls.isEmpty())
+                        dataError = "Call history could not be read. Check phone permissions and tap Try again."
+                    else historyIncomplete = true
+                }
+            } finally {
+                cancellationSignal.cancel()
+                historyTask.cancel()
+                if (loadGeneration == generation) loadingHistory = false
+            }
+        }
+
+        if (access.contacts) launch {
+            val cancellationSignal = CancellationSignal()
+            val contactTask = providerScope.async {
+                val saved = ContactStore.contacts(context, cancellationSignal)
+                val index = withContext(Dispatchers.Default) { IndexedContactDirectory.build(saved) }
+                IndexedContacts(saved, index)
+            }
+            try {
+                val fresh = withTimeout(12_000L) { contactTask.await() }
+                if (loadGeneration == generation) indexedContacts = fresh
+            } catch (_: TimeoutCancellationException) {
+                if (loadGeneration == generation)
+                    contactsError = "Contacts took too long to load. Tap Try again or check Contacts access."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (loadGeneration == generation)
+                    contactsError = "Contacts could not be read. Check permissions and tap Try again."
+            } finally {
+                cancellationSignal.cancel()
+                contactTask.cancel()
+                if (loadGeneration == generation) loadingContacts = false
+            }
         }
     }
-    LaunchedEffect(recents, access.history, loading) {
+    LaunchedEffect(recents, access.history, loadingHistory) {
         if (!access.history) { selectionMode = false; selectedCallIds = emptyList(); detailCallId = null }
-        else if (!loading) {
+        else if (!loadingHistory) {
             val valid = recents.map { it.id }.toHashSet()
             selectedCallIds = selectedCallIds.filter { it in valid }
             if (detailCallId != null && detailCallId !in valid) detailCallId = null
         }
     }
 
-    LaunchedEffect(contacts, access.contacts, loading) {
+    LaunchedEffect(contacts, access.contacts, loadingContacts) {
         val selected = detailContact ?: return@LaunchedEffect
-        if (!access.contacts || (!loading && contacts.none { it.id == selected.id && it.lookupKey == selected.lookupKey })) {
+        if (!access.contacts || (!loadingContacts && contacts.none { it.id == selected.id && it.lookupKey == selected.lookupKey })) {
             if (!contactDeleteBusy) closeContactDetails()
         }
     }
-    LaunchedEffect(contactPermissionResume, loading) {
+    LaunchedEffect(contactPermissionResume, loadingContacts) {
         val target = contactPermissionResume ?: return@LaunchedEffect
-        if (loading) return@LaunchedEffect
+        if (loadingContacts) return@LaunchedEffect
         contactPermissionResume = null
         if (detailContact?.id == target.id && detailContact?.lookupKey == target.lookupKey) {
             val current = contacts.firstOrNull { it.id == target.id && it.lookupKey == target.lookupKey && it.number == target.number }
@@ -850,7 +906,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             onAddNumber = { closeContactDetails(); editPhoto(current) },
             onRemoveNumber = ::requestNumberDelete,
             onDismiss = ::closeContactDetails,
-            busy = contactDeleteBusy || loading, errorMessage = contactDeleteError)
+            busy = contactDeleteBusy || loadingContacts, errorMessage = contactDeleteError)
     }
     mergeSource?.let { source ->
         ContactMergeSheet(source, contacts, mergeBusy, mergeError,
@@ -922,7 +978,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                 }
             }
         },
-        confirmButton = { TextButton(onClick = ::confirmDelete, enabled = !deletingHistory && !loading && dataError == null) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+        confirmButton = { TextButton(onClick = ::confirmDelete, enabled = !deletingHistory && !loadingHistory && dataError == null) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = ::cancelDelete, enabled = !deletingHistory) { Text("Cancel") } },
     )
 
@@ -1063,12 +1119,12 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { Text(if (settings.swipeEnabled) "Tap for details · swipe right to call, left to message" else "Tap a contact for details · phone button to call", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp)) }
-                    if (loading && foundContacts.isEmpty() && otherGroups.isEmpty()) item {
+                    if ((loadingContacts || loadingHistory) && foundContacts.isEmpty() && otherGroups.isEmpty()) item {
                         Text("Loading saved numbers…", modifier = Modifier.padding(20.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    else if (dataError != null) item { ListNotice(Symbol.SHIELD, "Unable to load", dataError.orEmpty(), "Try again") { refresh++ } }
+                    else if (dataError != null && foundContacts.isEmpty() && otherGroups.isEmpty()) item { ListNotice(Symbol.SHIELD, "Unable to load", dataError.orEmpty(), "Try again") { refresh++ } }
                     else {
                         if (!access.contacts || !access.history) item {
                             TextButton(onClick = ::showSettings) { Text("Manage contacts and call history access") }
@@ -1177,9 +1233,11 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                     // Selection of 3,000+ records must not use repeated List.contains (O(n²)).
                     val selectedIdSet = remember(selectedCallIds) { selectedCallIds.toHashSet() }
                     val selectedNumbers = remember(recents, selectedIdSet) { selectedHistoryNumbers(recents, selectedIdSet) }
+                    val pageLoading = if (contactsPage) loadingContacts else loadingHistory
+                    val pageError = if (contactsPage) contactsError else dataError
                     val countLabel = when {
-                        loading -> "Loading contacts and calls…"
-                        dataError != null -> "Refresh to load available records."
+                        pageLoading -> if (contactsPage) "Loading contacts…" else "Loading recent calls…"
+                        pageError != null -> "Refresh to load available records."
                         selectionMode -> "${shownGroups.size} numbers · ${shownRecents.size} calls"
                         destination == Destination.RECENTS && !access.history -> "Allow call history to see your recent calls."
                         contactsPage && !access.contacts -> "Allow Contacts to see your saved people."
@@ -1209,7 +1267,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                                     }
                                 }
                                 if (contactsPage) Text(if (settings.swipeEnabled) "Tap for details · swipe right to call, left to message" else "Tap a name for contact details", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
-                                if (destination == Destination.RECENTS && access.history && !loading && dataError == null) {
+                                if (destination == Destination.RECENTS && access.history && !loadingHistory && dataError == null) {
                                     Spacer(Modifier.height(12.dp))
                                     CallHistoryFilters(historyCounts, historyFilter) { historyFilter = it; selectedCallIds = emptyList() }
                                     if (selectionMode) {
@@ -1228,6 +1286,11 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                                 }
                             }
                         }
+                        if (destination == Destination.RECENTS && historyIncomplete) item(key = "older-history-retry") {
+                            TextButton(onClick = { refresh++ }) {
+                                Text("Some older calls could not finish loading · Retry")
+                            }
+                        }
                         when {
                             !(if (contactsPage) access.contacts else access.history) -> item(key = "permission") {
                                 ListNotice(if (contactsPage) Symbol.CONTACTS else Symbol.RECENTS,
@@ -1236,14 +1299,17 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                                     if (contactsPage) "Allow contacts" else "Enable call history",
                                 ) { if (!contactsPage && !access.defaultPhone) requestRole() else permissionRequest.launch(arrayOf(if (contactsPage) Manifest.permission.READ_CONTACTS else Manifest.permission.READ_CALL_LOG)) }
                             }
-                            loading && shownContacts.isEmpty() && shownGroups.isEmpty() -> item(key = "loading") {
+                            pageLoading && shownContacts.isEmpty() && shownGroups.isEmpty() -> item(key = "loading") {
                                 // First frame stays interactive. No long-running center spinner on launch.
-                                Text("Loading your calls and contacts…",
+                                Text(if (contactsPage) "Loading your contacts…" else "Loading recent calls…",
                                     modifier = Modifier.fillMaxWidth().padding(28.dp),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            dataError != null -> item(key = "error") { ListNotice(Symbol.SHIELD, "Unable to load", dataError.orEmpty(), "Try again") { refresh++ } }
+                            pageError != null && shownContacts.isEmpty() && shownGroups.isEmpty() ->
+                                item(key = "error") {
+                                    ListNotice(Symbol.SHIELD, "Unable to load", pageError, "Try again") { refresh++ }
+                                }
                             else -> {
                                 if (shownContacts.isEmpty() && shownGroups.isEmpty()) item(key = "empty") {
                                     when {
