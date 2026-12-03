@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.CancellationSignal
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.CallLog
@@ -804,8 +805,9 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         loadingHistory = access.history
 
         if (access.history) launch {
+            val cancellationSignal = CancellationSignal()
             val historyTask = providerScope.async {
-                val fetched = ContactStore.recentCalls(context) { firstPage ->
+                val fetched = ContactStore.recentCalls(context, cancellationSignal) { firstPage ->
                     val earlyIndex = withContext(Dispatchers.Default) { IndexedCallHistory.build(firstPage) }
                     withContext(Dispatchers.Main.immediate) {
                         if (loadGeneration == generation) {
@@ -834,14 +836,16 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                     else historyIncomplete = true
                 }
             } finally {
+                cancellationSignal.cancel()
                 historyTask.cancel()
                 if (loadGeneration == generation) loadingHistory = false
             }
         }
 
         if (access.contacts) launch {
+            val cancellationSignal = CancellationSignal()
             val contactTask = providerScope.async {
-                val saved = ContactStore.contacts(context)
+                val saved = ContactStore.contacts(context, cancellationSignal)
                 val index = withContext(Dispatchers.Default) { IndexedContactDirectory.build(saved) }
                 IndexedContacts(saved, index)
             }
@@ -857,6 +861,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                 if (loadGeneration == generation)
                     contactsError = "Contacts could not be read. Check permissions and tap Try again."
             } finally {
+                cancellationSignal.cancel()
                 contactTask.cancel()
                 if (loadGeneration == generation) loadingContacts = false
             }
