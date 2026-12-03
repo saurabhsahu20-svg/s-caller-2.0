@@ -165,7 +165,6 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     // Do not gate Recents behind a slow Contacts provider, or the reverse.
     var loadingHistory by remember { mutableStateOf(true) }
     var loadingContacts by remember { mutableStateOf(true) }
-    val loading = loadingHistory || loadingContacts
     var dataError by remember { mutableStateOf<String?>(null) }
     var contactsError by remember { mutableStateOf<String?>(null) }
     var historyIncomplete by remember { mutableStateOf(false) }
@@ -435,7 +434,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         detailContact = contact
     }
     fun requestNumberDelete(entry: ContactEntry) {
-        if (contactDeleteBusy || loading) return
+        if (contactDeleteBusy || loadingContacts) return
         invalidateOutgoingRequest()
         clearEditorFocus()
         contactDeleteRequest = null
@@ -506,7 +505,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         }
     }
     fun requestContactDelete(contact: ContactEntry) {
-        if (contactDeleteBusy || loading || contactPermissionTarget != null) return
+        if (contactDeleteBusy || loadingContacts || contactPermissionTarget != null) return
         invalidateOutgoingRequest()
         clearEditorFocus()
         contactDeleteRequest = null
@@ -660,7 +659,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         }
         val confirmed = ids.distinct().sorted()
         val available = recents.map { it.id }.toHashSet()
-        if (loading || dataError != null || confirmed.isEmpty() || confirmed.any { it <= 0 || it !in available }) {
+        if (loadingHistory || dataError != null || confirmed.isEmpty() || confirmed.any { it <= 0 || it !in available }) {
             message("Call history changed. Refresh and select the entries again.")
             return
         }
@@ -678,7 +677,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         if (deletingHistory) return
         val confirmed = pendingDeleteIds.toList()
         val available = recents.map { it.id }.toHashSet()
-        if (loading || dataError != null || confirmed.isEmpty() || confirmed.any { it !in available }) {
+        if (loadingHistory || dataError != null || confirmed.isEmpty() || confirmed.any { it !in available }) {
             cancelDelete()
             message("Call history changed. Refresh and select the entries again.")
             return
@@ -902,7 +901,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             onAddNumber = { closeContactDetails(); editPhoto(current) },
             onRemoveNumber = ::requestNumberDelete,
             onDismiss = ::closeContactDetails,
-            busy = contactDeleteBusy || loading, errorMessage = contactDeleteError)
+            busy = contactDeleteBusy || loadingContacts, errorMessage = contactDeleteError)
     }
     mergeSource?.let { source ->
         ContactMergeSheet(source, contacts, mergeBusy, mergeError,
@@ -974,7 +973,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                 }
             }
         },
-        confirmButton = { TextButton(onClick = ::confirmDelete, enabled = !deletingHistory && !loading && dataError == null) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+        confirmButton = { TextButton(onClick = ::confirmDelete, enabled = !deletingHistory && !loadingHistory && dataError == null) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = ::cancelDelete, enabled = !deletingHistory) { Text("Cancel") } },
     )
 
@@ -1115,12 +1114,12 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { Text(if (settings.swipeEnabled) "Tap for details · swipe right to call, left to message" else "Tap a contact for details · phone button to call", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp)) }
-                    if (loading && foundContacts.isEmpty() && otherGroups.isEmpty()) item {
+                    if ((loadingContacts || loadingHistory) && foundContacts.isEmpty() && otherGroups.isEmpty()) item {
                         Text("Loading saved numbers…", modifier = Modifier.padding(20.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    else if (dataError != null) item { ListNotice(Symbol.SHIELD, "Unable to load", dataError.orEmpty(), "Try again") { refresh++ } }
+                    else if (dataError != null && foundContacts.isEmpty() && otherGroups.isEmpty()) item { ListNotice(Symbol.SHIELD, "Unable to load", dataError.orEmpty(), "Try again") { refresh++ } }
                     else {
                         if (!access.contacts || !access.history) item {
                             TextButton(onClick = ::showSettings) { Text("Manage contacts and call history access") }
