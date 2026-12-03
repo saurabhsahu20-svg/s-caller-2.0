@@ -14,8 +14,8 @@ android {
         applicationId = "com.scaller.premium"
         minSdk = 26
         targetSdk = 37
-        versionCode = 20900
-        versionName = "2.9.0"
+        versionCode = 21003
+        versionName = "2.10.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

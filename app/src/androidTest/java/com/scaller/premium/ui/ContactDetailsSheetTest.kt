@@ -78,6 +78,31 @@ class ContactDetailsSheetTest {
         }
     }
 
+    @Test
+    fun removingOneNumberDoesNotTriggerWholeContactDeletionCallback() {
+        val first = selected.copy(phoneDataId = 81001, rawContactId = 82001)
+        val second = otherNumber.copy(phoneDataId = 81002, rawContactId = 82001)
+        val removed = mutableListOf<Long>()
+        var entireContactDeletes = 0
+        compose.setContent {
+            SCallerTheme("emerald") {
+                ContactDetailsSheet(first, listOf(first, second), onCall = {}, onMessage = {},
+                    onEdit = {}, onDelete = { entireContactDeletes++ },
+                    onRemoveNumber = { removed += it.phoneDataId }, onDismiss = {})
+            }
+        }
+        compose.onNodeWithText("2 saved numbers").assertIsDisplayed()
+        compose.onNodeWithTag("contact-details-remove-number:81002")
+            .performScrollTo().assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(81002L), removed)
+            assertEquals("Removing only one number must not invoke Delete entire contact", 0,
+                entireContactDeletes)
+        }
+        compose.onNodeWithText("Delete entire contact (all 2 numbers)")
+            .performScrollTo().assertIsDisplayed()
+    }
+
     @Suppress("DEPRECATION") // Test-only configuration, restored before the fixture finishes.
     @Test
     fun largeTextAndManyNumbersStayScrollable_andBusyOrErrorStatesKeepActionsSafe() {

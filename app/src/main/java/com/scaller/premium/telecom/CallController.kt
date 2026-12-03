@@ -238,6 +238,12 @@ object CallController {
             savedContactName = entry.identity?.name?.takeIf {
                 !conference && number.isNotBlank() && entry.lookupNumber == number
             },
+            callerVerification = if (Build.VERSION.SDK_INT >= 30 && !conference &&
+                status(entry.call) == CallStatus.RINGING) when (details.callerNumberVerificationStatus) {
+                Connection.VERIFICATION_STATUS_PASSED -> CallerVerification.PASSED
+                Connection.VERIFICATION_STATUS_FAILED -> CallerVerification.FAILED
+                else -> CallerVerification.NOT_VERIFIED
+            } else CallerVerification.NOT_VERIFIED,
             isConference = conference, participants = participants,
             conferenceableCallIds = facts.filter {
                 MultiCallPolicy.conferenceSource(facts, entry.id, it.id) != null
