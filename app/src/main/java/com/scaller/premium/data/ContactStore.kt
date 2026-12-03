@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.CancellationSignal
 import android.provider.CallLog
 import android.provider.ContactsContract
 import android.telecom.TelecomManager
@@ -43,7 +44,7 @@ internal data class CallerIdentity(val name: String, val photoUri: String?)
 
 /** Read-only contacts and call-log queries stay on IO. */
 object ContactStore {
-    suspend fun contacts(context: Context): List<ContactEntry> = withContext(Dispatchers.IO) {
+    suspend fun contacts(context: Context, cancellationSignal: CancellationSignal? = null): List<ContactEntry> = withContext(Dispatchers.IO) {
         if (!context.hasPermission(Manifest.permission.READ_CONTACTS)) return@withContext emptyList()
         val phone = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
         val projection = arrayOf(
@@ -64,6 +65,7 @@ object ContactStore {
             context.contentResolver.query(
                 phone, projection, null, null,
                 "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} COLLATE LOCALIZED ASC",
+                cancellationSignal,
             )?.use { cursor ->
                 while (cursor.moveToNext()) {
                     coroutineContext.ensureActive()
@@ -93,6 +95,7 @@ object ContactStore {
      */
     suspend fun recentCalls(
         context: Context,
+        cancellationSignal: CancellationSignal? = null,
         onFirstPage: suspend (List<RecentCall>) -> Unit = {},
     ): List<RecentCall> = withContext(Dispatchers.IO) {
         if (!context.hasPermission(Manifest.permission.READ_CALL_LOG)) return@withContext emptyList()
@@ -113,6 +116,7 @@ object ContactStore {
             context.contentResolver.query(
                 CallLog.Calls.CONTENT_URI, projection, null, null,
                 "${CallLog.Calls.DATE} DESC, ${CallLog.Calls._ID} DESC",
+                cancellationSignal,
             )
         } catch (_: IllegalArgumentException) {
             // Some vendor providers do not expose PHONE_ACCOUNT_ID. Keep every
@@ -120,6 +124,7 @@ object ContactStore {
             context.contentResolver.query(
                 CallLog.Calls.CONTENT_URI, projection.dropLast(1).toTypedArray(), null, null,
                 "${CallLog.Calls.DATE} DESC, ${CallLog.Calls._ID} DESC",
+                cancellationSignal,
             )
         } ?: throw IllegalStateException("Call history is temporarily unavailable. Please try again.")
         cursor.use {
