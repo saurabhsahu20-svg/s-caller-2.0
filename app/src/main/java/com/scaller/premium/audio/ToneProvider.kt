@@ -16,8 +16,10 @@ import java.io.FileNotFoundException
 object ToneUris {
     fun forTone(packageName: String, tone: ToneSpec): Uri {
         require(ToneCatalog.find(tone.id) == tone)
+        val imported = ToneCatalog.isImported(tone)
         return Uri.Builder().scheme("content").authority("$packageName.tones")
-            .appendPath(ToneCatalog.VERSION).appendPath("${tone.id}.wav").build()
+            .appendPath(if (imported) ToneCatalog.IMPORT_VERSION else ToneCatalog.VERSION)
+            .appendPath("${tone.id}.${if (imported) "mp3" else "wav"}").build()
     }
 
     fun read(packageName: String, uri: Uri?): ToneSpec? {
@@ -30,8 +32,12 @@ object ToneUris {
         } else authority
         if (provider != "$packageName.tones") return null
         val parts = uri.pathSegments
-        if (parts.size != 2 || parts[0] != ToneCatalog.VERSION || !parts[1].endsWith(".wav")) return null
-        return ToneCatalog.find(parts[1].removeSuffix(".wav"))
+        if (parts.size != 2) return null
+        val imported = parts[0] == ToneCatalog.IMPORT_VERSION && parts[1].endsWith(".mp3")
+        val legacy = parts[0] == ToneCatalog.VERSION && parts[1].endsWith(".wav")
+        if (!imported && !legacy) return null
+        val id = parts[1].removeSuffix(if (imported) ".mp3" else ".wav")
+        return ToneCatalog.find(id)?.takeIf { ToneCatalog.isImported(it) == imported }
     }
 }
 
@@ -39,7 +45,9 @@ object ToneUris {
 class ToneProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
-    override fun getType(uri: Uri): String? = tone(uri)?.let { "audio/wav" }
+    override fun getType(uri: Uri): String? = tone(uri)?.let {
+        if (ToneCatalog.isImported(it)) "audio/mpeg" else "audio/wav"
+    }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (mode != "r") throw FileNotFoundException("S Caller tones are read-only")
@@ -56,11 +64,11 @@ class ToneProvider : ContentProvider() {
         return MatrixCursor(columns.toTypedArray(), 1).apply {
             addRow(columns.map<String, Any> { column ->
                 when (column) {
-                    OpenableColumns.DISPLAY_NAME -> "S Caller - ${selected.title}.wav"
-                    OpenableColumns.SIZE -> ToneComposer.byteCount(selected).toLong()
+                    OpenableColumns.DISPLAY_NAME -> "S Caller - ${selected.title}.${if (ToneCatalog.isImported(selected)) "mp3" else "wav"}"
+                    OpenableColumns.SIZE -> ToneFiles.size(context ?: error("Provider unavailable"), selected)
                     MediaStore.Audio.Media._ID -> (ToneCatalog.all.indexOf(selected) + 1).toLong()
                     MediaStore.Audio.Media.TITLE -> selected.title
-                    MediaStore.Audio.Media.MIME_TYPE -> "audio/wav"
+                    MediaStore.Audio.Media.MIME_TYPE -> if (ToneCatalog.isImported(selected)) "audio/mpeg" else "audio/wav"
                     MediaStore.Audio.Media.DURATION -> selected.durationMillis.toLong()
                     MediaStore.Audio.Media.IS_RINGTONE -> if (selected.kind == ToneKind.RINGTONE) 1 else 0
                     MediaStore.Audio.Media.IS_NOTIFICATION -> if (selected.kind == ToneKind.NOTIFICATION) 1 else 0
@@ -88,6 +96,10 @@ object ToneFiles {
     @Synchronized
     fun generated(context: Context, tone: ToneSpec): File {
         require(ToneCatalog.find(tone.id) == tone) { "Unknown tone" }
+        if (ToneCatalog.isImported(tone)) {
+            return imported(context, tone)
+                ?: throw FileNotFoundException("Import this music tone from your phone first")
+        }
         val storage = context.createDeviceProtectedStorageContext()
         val directory = File(storage.filesDir, "original_tones_${ToneCatalog.VERSION}")
         check(directory.isDirectory || directory.mkdirs()) { "Tone storage is unavailable" }
@@ -104,6 +116,67 @@ object ToneFiles {
         }
         return file
     }
+
+    fun size(context: Context, tone: ToneSpec): Long =
+        if (ToneCatalog.isImported(tone)) imported(context, tone)?.length() ?: 0L
+        else ToneComposer.byteCount(tone).toLong()
+
+    /** All ten assets available only in the private, fully bundled APK build. */
+    fun bundledAvailable(context: Context): Boolean = runCatching {
+        val available = context.assets.list("ringtones").orEmpty().toSet()
+        ToneCatalog.importedRingtones.all { ToneCatalog.expectedFileName(it) in available }
+    }.getOrDefault(false)
+
+    /**
+     * Prefer original user-supplied MP3s packaged in assets/ringtones. These are copied
+     * atomically into device-protected local storage so Android's ringtone provider can
+     * serve them even before the first unlock. Earlier imported music also remains valid.
+     * No network request or user file picker is needed when the APK contains the tracks.
+     */
+    @Synchronized
+    fun imported(context: Context, tone: ToneSpec): File? {
+        if (!ToneCatalog.isImported(tone)) return null
+        val storage = context.createDeviceProtectedStorageContext()
+        val dir = File(storage.filesDir, "imported_tones_${ToneCatalog.IMPORT_VERSION}")
+        val target = File(dir, "${tone.id}.mp3")
+        if (validMp3(target)) return target
+
+        val name = ToneCatalog.expectedFileName(tone) ?: return null
+        val available = runCatching { context.assets.list("ringtones").orEmpty().contains(name) }.getOrDefault(false)
+        if (!available) return null
+        if (!dir.exists() && !dir.mkdirs()) return null
+        val atomic = AtomicFile(target)
+        val output = atomic.startWrite()
+        try {
+            context.assets.open("ringtones/$name").use { input ->
+                val buffer = ByteArray(16_384)
+                var count = 0L
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    count += n
+                    check(count <= 2_200_000L) { "Ringtone file exceeds safe limit" }
+                    output.write(buffer, 0, n)
+                }
+                check(count >= 20_000) { "Bundled ringtone is incomplete" }
+            }
+            atomic.finishWrite(output)
+        } catch (_: Exception) {
+            atomic.failWrite(output)
+            return null
+        }
+        return target.takeIf(::validMp3)
+    }
+
+    private fun validMp3(file: File): Boolean = file.isFile &&
+        file.length() in 20_000L..2_200_000L &&
+        runCatching {
+            file.inputStream().use { input ->
+                val prefix = ByteArray(3)
+                input.read(prefix) == 3 && (String(prefix, Charsets.US_ASCII) == "ID3" ||
+                    ((prefix[0].toInt() and 0xff) == 0xff && (prefix[1].toInt() and 0xe0) == 0xe0))
+            }
+        }.getOrDefault(false)
 
     private fun validHeader(file: File): Boolean = runCatching {
         file.inputStream().use { input ->

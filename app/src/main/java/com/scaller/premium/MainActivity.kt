@@ -58,6 +58,8 @@ import com.scaller.premium.telecom.normalizeOutgoingNumber
 import com.scaller.premium.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -138,6 +140,9 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     var speedDialVisible by rememberSaveable { mutableStateOf(false) }
     var speedDialInitialSlot by rememberSaveable { mutableStateOf<Int?>(null) }
     var toneSettingsVisible by rememberSaveable { mutableStateOf(false) }
+    var mergeSource by remember { mutableStateOf<ContactEntry?>(null) }
+    var mergeBusy by remember { mutableStateOf(false) }
+    var mergeError by remember { mutableStateOf<String?>(null) }
     var networkSimDefaults by remember { mutableStateOf(NetworkSimDefaults()) }
     DisposableEffect(preferences, speedDialPreferences) {
         val observer = preferences.observe { speedDialAssignments = speedDialPreferences.load() }
@@ -223,6 +228,10 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             deleteConfirmationVisible = false
             message("Call history changes need permission. You can allow it from app settings.")
         }
+    }
+    val mergeWriteRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        mergeError = if (granted) "Contact changes allowed. Review and confirm again." else "Contacts write permission is needed."
+        refreshAccess()
     }
     val contactWriteRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val target = contactPermissionTarget
@@ -607,7 +616,15 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     BackHandler(enabled = searchOpen) { closeSearch() }
 
     DisposableEffect(owner) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) refreshAccess() }
+        // The initial composition already reads access and starts the first provider refresh.
+        // Skipping the initial ON_RESUME avoids cancelling and immediately restarting those queries.
+        var firstResume = true
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (firstResume) firstResume = false
+                else refreshAccess()
+            }
+        }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
@@ -617,6 +634,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             accountPickerVisible = false
             speedDialVisible = false
             toneSettingsVisible = false
+            mergeSource = null
             searchOpen = false
             search = ""
             contactDeleteGeneration++
@@ -679,13 +697,25 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         if (!access.contacts) contacts = emptyList()
         if (!access.history) recents = emptyList()
         loading = true
-        deviceQuery {
-            val saved = if (access.contacts) ContactStore.contacts(context) else emptyList()
-            val history = if (access.history) ContactStore.recentCalls(context) else emptyList()
-            saved to history
-        }.onSuccess { (saved, history) -> contacts = saved; recents = history; dataError = null }
-            .onFailure { dataError = "Contacts and call history could not be loaded. Check access and try again." }
-        loading = false
+        try {
+            deviceQuery {
+                coroutineScope {
+                    // Independent providers can be slow (especially with thousands of contacts).
+                    // Run both on IO concurrently and show recents as soon as their query finishes.
+                    val contactTask = async(Dispatchers.IO) {
+                        if (access.contacts) ContactStore.contacts(context) else emptyList()
+                    }
+                    val historyTask = async(Dispatchers.IO) {
+                        if (access.history) ContactStore.recentCalls(context) else emptyList()
+                    }
+                    recents = historyTask.await()
+                    contacts = contactTask.await()
+                }
+            }.onSuccess { dataError = null }
+                .onFailure { dataError = "Contacts and call history could not be loaded. Check access and try again." }
+        } finally {
+            loading = false
+        }
     }
     LaunchedEffect(recents, access.history, loading) {
         if (!access.history) { selectionMode = false; selectedCallIds = emptyList(); detailCallId = null }
@@ -721,8 +751,37 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             onCall = { number -> closeContactDetails(); requestCall(number) },
             onMessage = { number -> composeMessage(number) },
             onEdit = { cancelContactDelete(); clearEditorFocus(); editPhoto(current) },
-            onDelete = { requestContactDelete(current) }, onDismiss = ::closeContactDetails,
+            onDelete = { requestContactDelete(current) },
+            onMerge = { mergeSource = current; mergeError = null; closeContactDetails() },
+            onAddNumber = { closeContactDetails(); editPhoto(current) },
+            onDismiss = ::closeContactDetails,
             busy = contactDeleteBusy || loading, errorMessage = contactDeleteError)
+    }
+    mergeSource?.let { source ->
+        ContactMergeSheet(source, contacts, mergeBusy, mergeError,
+            onConfirm = { other ->
+                if (!mergeBusy) {
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                        mergeError = "Allow Contacts changes, then confirm again."
+                        mergeWriteRequest.launch(Manifest.permission.WRITE_CONTACTS)
+                    } else {
+                        mergeBusy = true
+                        mergeError = null
+                        scope.launch {
+                            try {
+                                ContactMerge.mergeConfirmed(context, source, other)
+                                    .onSuccess {
+                                        mergeSource = null
+                                        message("Contacts joined. Refreshing saved numbers.")
+                                        refreshAccess()
+                                    }.onFailure { mergeError = it.message ?: "Contacts could not be merged." }
+                            } finally { mergeBusy = false }
+                        }
+                    }
+                }
+            },
+            onDismiss = { if (!mergeBusy) { mergeSource = null; mergeError = null } },
+        )
     }
     contactDeleteRequest?.let { request ->
         ContactDeleteConfirmationDialog(name = request.name, numbers = request.numbers,
@@ -745,6 +804,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             onEditContact = contact?.let { saved -> { editPhoto(saved) } },
             onDeleteRecord = { requestDelete(listOf(it.id)) },
             onDeleteGroup = { requestDelete(history.map { it.id }) },
+            onDeleteSelected = { ids -> requestDelete(ids) },
             onWhatsApp = { openSocial(SocialApp.WHATSAPP, detailCall.number) },
             onTelegram = { openSocial(SocialApp.TELEGRAM, detailCall.number) },
         )
@@ -900,7 +960,11 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { Text(if (settings.swipeEnabled) "Tap for details · swipe right to call, left to message" else "Tap a contact for details · phone button to call", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp)) }
-                    if (loading) item { CircularProgressIndicator(Modifier.padding(20.dp)) }
+                    if (loading && foundContacts.isEmpty() && otherGroups.isEmpty()) item {
+                        Text("Loading saved numbers…", modifier = Modifier.padding(20.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     else if (dataError != null) item { ListNotice(Symbol.SHIELD, "Unable to load", dataError.orEmpty(), "Try again") { refresh++ } }
                     else {
                         if (!access.contacts || !access.history) item {
@@ -1059,7 +1123,13 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                                     if (contactsPage) "Allow contacts" else "Enable call history",
                                 ) { if (!contactsPage && !access.defaultPhone) requestRole() else permissionRequest.launch(arrayOf(if (contactsPage) Manifest.permission.READ_CONTACTS else Manifest.permission.READ_CALL_LOG)) }
                             }
-                            loading -> item(key = "loading") { Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+                            loading && shownContacts.isEmpty() && shownGroups.isEmpty() -> item(key = "loading") {
+                                // First frame stays interactive. No long-running center spinner on launch.
+                                Text("Loading your calls and contacts…",
+                                    modifier = Modifier.fillMaxWidth().padding(28.dp),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                             dataError != null -> item(key = "error") { ListNotice(Symbol.SHIELD, "Unable to load", dataError.orEmpty(), "Try again") { refresh++ } }
                             else -> {
                                 if (shownContacts.isEmpty() && shownGroups.isEmpty()) item(key = "empty") {

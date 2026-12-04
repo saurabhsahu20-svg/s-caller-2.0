@@ -232,6 +232,7 @@ fun CallHistoryDetailsSheet(
     onEditContact: (() -> Unit)? = null,
     onDeleteRecord: ((RecentCall) -> Unit)? = null,
     onDeleteGroup: (() -> Unit)? = null,
+    onDeleteSelected: ((List<Long>) -> Unit)? = null,
     onWhatsApp: (() -> Unit)? = null,
     onTelegram: (() -> Unit)? = null,
 ) {
@@ -241,6 +242,8 @@ fun CallHistoryDetailsSheet(
     val title = contact?.name ?: call.name.ifBlank { if (hasNumber) call.number else "Private caller" }
     var menuExpanded by remember(call.id) { mutableStateOf(false) }
     var showRecordedDetails by remember(call.id) { mutableStateOf(false) }
+    var selectingHistory by remember(call.id) { mutableStateOf(false) }
+    var selectedHistoryIds by remember(call.id, history) { mutableStateOf<Set<Long>>(emptySet()) }
     val maximumHeight = (LocalConfiguration.current.screenHeightDp * .84f).dp
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = maximumHeight).testTag("history-details-list"),
@@ -312,6 +315,42 @@ fun CallHistoryDetailsSheet(
                 Text(if (hasNumber) "All calls · ${counts.total}" else "This call", style = MaterialTheme.typography.titleMedium)
                 Text(groupCountLabel(counts), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp))
+                if (onDeleteSelected != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = {
+                            selectingHistory = !selectingHistory
+                            selectedHistoryIds = emptySet()
+                        }, modifier = Modifier.testTag("history-select-mode")) {
+                            Text(if (selectingHistory) "Cancel selection" else "Select calls")
+                        }
+                        if (selectingHistory) {
+                            Spacer(Modifier.weight(1f))
+                            Text("${selectedHistoryIds.size} selected", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                    if (selectingHistory) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(onClick = {
+                                selectedHistoryIds = if (selectedHistoryIds.size == orderedHistory.size) emptySet()
+                                    else orderedHistory.map { it.id }.toSet()
+                            }, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("history-select-all")) {
+                                Text(if (selectedHistoryIds.size == orderedHistory.size) "Clear all" else "Select all")
+                            }
+                            Button(onClick = {
+                                // The existing guarded delete confirmation is still required.
+                                onDeleteSelected(selectedHistoryIds.sorted())
+                            }, enabled = selectedHistoryIds.isNotEmpty(),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("history-delete-selected")) {
+                                Text("Delete (${selectedHistoryIds.size})")
+                            }
+                        }
+                        Text("You will review and confirm before selected calls are deleted. Saved contacts are unaffected.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
             items(orderedHistory, key = { "detail:${it.id}" }) { record ->
                 Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f)) {
@@ -325,7 +364,13 @@ fun CallHistoryDetailsSheet(
                             Text(recordedStartLabel(record.timestamp), style = MaterialTheme.typography.bodySmall)
                             Text(formatRecordedDuration(record.durationSeconds), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (onDeleteRecord != null) IconButton(onClick = { onDeleteRecord(record) },
+                        if (selectingHistory && onDeleteSelected != null) {
+                            Checkbox(checked = record.id in selectedHistoryIds,
+                                onCheckedChange = { checked ->
+                                    selectedHistoryIds = if (checked) selectedHistoryIds + record.id
+                                        else selectedHistoryIds - record.id
+                                }, modifier = Modifier.size(48.dp).testTag("history-select:${record.id}"))
+                        } else if (onDeleteRecord != null) IconButton(onClick = { onDeleteRecord(record) },
                             modifier = Modifier.size(48.dp).testTag("history-record-delete:${record.id}")) {
                             SIcon(Symbol.DELETE, Modifier.size(18.dp), MaterialTheme.colorScheme.error,
                                 description = "Delete this ${callTypeLabel(record.type).lowercase()} call from ${recordedStartLabel(record.timestamp)}")
