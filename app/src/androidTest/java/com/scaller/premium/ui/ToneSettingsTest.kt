@@ -24,9 +24,9 @@ class ToneSettingsTest {
     @Test fun previewAndPermissionReturnNeverSetASoundWithoutAnExplicitSetAction() {
         val allowed = mutableStateOf(false)
         val actions = mutableListOf<String>()
-        val tone = ToneCatalog.forKind(ToneKind.RINGTONE).first()
+        val tone = ToneCatalog.forKind(ToneKind.NOTIFICATION).first()
         compose.setContent { SCallerTheme("emerald") {
-            TonePickerContent(ToneKind.RINGTONE, allowed.value, null, TonePreviewState(),
+            TonePickerContent(ToneKind.NOTIFICATION, allowed.value, null, TonePreviewState(),
                 false, false, null, false,
                 onKind = {}, onPreview = { actions += "preview:${it.id}" },
                 onApply = { actions += "set:${it.id}" }, onAllow = { actions += "allow" },
@@ -69,9 +69,9 @@ class ToneSettingsTest {
 
     @Test fun anActiveCallDisablesPreviewAndSetUntilTheCallEnds() {
         val callInProgress = mutableStateOf(true)
-        val tone = ToneCatalog.forKind(ToneKind.RINGTONE).first()
+        val tone = ToneCatalog.forKind(ToneKind.NOTIFICATION).first()
         compose.setContent { SCallerTheme("emerald") {
-            TonePickerContent(ToneKind.RINGTONE, true, null, TonePreviewState(),
+            TonePickerContent(ToneKind.NOTIFICATION, true, null, TonePreviewState(),
                 false, callInProgress.value, null, false,
                 onKind = {}, onPreview = {}, onApply = {}, onAllow = {},
                 onMessageAppSettings = {}, onSoundSettings = {}, onClose = {})
