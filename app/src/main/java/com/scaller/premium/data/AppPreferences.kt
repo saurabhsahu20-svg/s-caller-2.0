@@ -12,6 +12,8 @@ data class AppSettings(
     val favoriteContactIds: Set<Long>,
     val callingSim: CallingSimPreference = CallingSimPreference(),
     val keypadHaptics: Boolean = true,
+    /** Show the number below a saved caller name on the fullscreen call screen. */
+    val showNumberWithName: Boolean = true,
 )
 
 /** Local options shared by the UI and the system-bound in-call service. */
@@ -41,6 +43,10 @@ class AppPreferences(context: Context) {
     var keypadHaptics: Boolean
         get() = preferences.getBoolean(KEYPAD_HAPTICS, true)
         set(value) { preferences.edit().putBoolean(KEYPAD_HAPTICS, value).apply() }
+
+    var showNumberWithName: Boolean
+        get() = preferences.getBoolean(SHOW_NUMBER_WITH_NAME, true)
+        set(value) { preferences.edit().putBoolean(SHOW_NUMBER_WITH_NAME, value).apply() }
 
     var callingSim: CallingSimPreference
         get() {
@@ -79,7 +85,7 @@ class AppPreferences(context: Context) {
         preferences.edit().putStringSet("favorite_contact_ids", next.map(Long::toString).toSet()).apply()
     }
 
-    fun snapshot() = AppSettings(appearance, swipeEnabled, flipToSilence, announceSavedName, keypadHand, favoriteContactIds, callingSim, keypadHaptics)
+    fun snapshot() = AppSettings(appearance, swipeEnabled, flipToSilence, announceSavedName, keypadHand, favoriteContactIds, callingSim, keypadHaptics, showNumberWithName)
 
     /** The returned handle keeps the listener alive and must be closed with its owner's lifecycle. */
     fun observe(listener: () -> Unit): AutoCloseable {
@@ -90,6 +96,7 @@ class AppPreferences(context: Context) {
 
     companion object {
         const val KEYPAD_HAPTICS = "keypad_haptics"
+        const val SHOW_NUMBER_WITH_NAME = "show_number_with_name"
         private val APPEARANCES = setOf("dark", "light", "system", "emerald")
         private val HANDS = setOf("off", "left", "right")
     }

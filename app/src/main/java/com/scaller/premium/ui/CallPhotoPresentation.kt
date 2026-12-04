@@ -78,12 +78,26 @@ internal fun CallPresentation(
     actions: CallPresentationActions,
     modifier: Modifier = Modifier,
     onTouchLock: (() -> Unit)? = null,
+    showNumberWithName: Boolean = true,
 ) {
     val hasPhoto = primary != null && !primary.isConference && photo != null
+    val gradientFallback = primary?.state == CallStatus.RINGING && !hasPhoto
     val outerColors = MaterialTheme.colorScheme
-    MaterialTheme(colorScheme = if (hasPhoto) photoColors(outerColors) else outerColors) {
+    MaterialTheme(colorScheme = if (hasPhoto || gradientFallback) photoColors(outerColors) else outerColors) {
         val colors = MaterialTheme.colorScheme
         Box(modifier.fillMaxSize().background(colors.background).testTag("call-scene")) {
+            if (gradientFallback) {
+                // A distinctive, original violet-blue fallback when a saved photo is unavailable.
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                    listOf(Color(0xFF8B82F0), Color(0xFF5E5AE9), Color(0xFFB7A2EA), Color(0xFFD4BDE5))
+                )).testTag("incoming-violet-gradient"))
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                    0f to Color(0xFF201A52).copy(alpha = .36f),
+                    .28f to Color.Transparent,
+                    .68f to Color.Transparent,
+                    1f to Color(0xFF111136).copy(alpha = .54f),
+                )))
+            }
             if (hasPhoto) {
                 Image(
                     bitmap = photo!!,
@@ -94,12 +108,12 @@ internal fun CallPresentation(
                 )
                 // The photograph fills the whole window, including behind system bars and controls.
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = .70f),
-                    .12f to Color.Black.copy(alpha = .57f),
-                    .32f to Color.Black.copy(alpha = .12f),
-                    .55f to Color.Black.copy(alpha = .28f),
-                    .78f to Color.Black.copy(alpha = .73f),
-                    1f to Color.Black.copy(alpha = .94f),
+                    0f to Color.Black.copy(alpha = .67f),
+                    .14f to Color.Black.copy(alpha = .34f),
+                    .32f to Color.Black.copy(alpha = .02f),
+                    .60f to Color.Black.copy(alpha = .08f),
+                    .82f to Color.Black.copy(alpha = .48f),
+                    1f to Color.Black.copy(alpha = .79f),
                 )))
             }
             Scaffold(
@@ -195,13 +209,13 @@ internal fun CallPresentation(
                             if (hasPhoto) {
                                 // Identity stays above the central portrait area instead of covering the face.
                                 Spacer(Modifier.height(12.dp))
-                                CallerIdentity(primary, onPhoto = true, compact = compactWindow)
+                                CallerIdentity(primary, onPhoto = true, compact = compactWindow, showNumberWithName = showNumberWithName)
                                 Spacer(Modifier.height(photoSpace))
                             } else {
                                 Spacer(Modifier.height(if (compact) 16.dp else 24.dp))
                                 CallerPortrait(primary, compact)
                                 Spacer(Modifier.height(if (compact) 16.dp else 24.dp))
-                                CallerIdentity(primary, onPhoto = false, compact = compactWindow)
+                                CallerIdentity(primary, onPhoto = false, compact = compactWindow, showNumberWithName = showNumberWithName)
                             }
                             if (primary.isConference && primary.participants.isNotEmpty()) {
                                 Text("${primary.participants.size} participants", style = MaterialTheme.typography.bodyMedium,
@@ -270,12 +284,13 @@ internal fun CallPresentation(
 }
 
 @Composable
-private fun CallerIdentity(call: CallInfo, onPhoto: Boolean, compact: Boolean) {
+private fun CallerIdentity(call: CallInfo, onPhoto: Boolean, compact: Boolean, showNumberWithName: Boolean) {
     val colors = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxWidth()
-            .background(if (onPhoto) colors.surface.copy(alpha = .78f) else Color.Transparent, RoundedCornerShape(24.dp))
-            .padding(horizontal = if (onPhoto) 16.dp else 0.dp, vertical = if (onPhoto) 16.dp else 0.dp)
+            // An unobstructed full-screen portrait, never hidden by an opaque name card.
+            .background(Color.Transparent)
+            .padding(horizontal = if (onPhoto) 8.dp else 0.dp, vertical = if (onPhoto) 8.dp else 0.dp)
             .testTag("call-identity-panel"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -284,7 +299,8 @@ private fun CallerIdentity(call: CallInfo, onPhoto: Boolean, compact: Boolean) {
             style = MaterialTheme.typography.headlineLarge.copy(fontSize = if (compact) 30.sp else 34.sp,
                 lineHeight = if (compact) 37.sp else 41.sp),
             color = colors.onSurface, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        if (call.number.isNotBlank() && call.number != call.displayName) {
+        if (call.number.isNotBlank() && call.number != call.displayName &&
+            (showNumberWithName || call.savedContactName.isNullOrBlank())) {
             Spacer(Modifier.height(8.dp))
             Text(call.number, style = MaterialTheme.typography.titleLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
         }

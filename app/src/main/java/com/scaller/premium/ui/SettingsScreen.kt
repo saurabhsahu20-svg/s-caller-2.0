@@ -75,6 +75,26 @@ fun SettingsScreen(
         CallingSimSettingsCard(settings.callingSim, accounts, phoneStatePermission, onChooseCallingSim, onPhoneStatePermission)
         NetworkSimSettingsCard(networkSimDefaults, onSmsSim, onDataSim, onPhoneStatePermission)
 
+        SectionLabel("INCOMING CALL DISPLAY")
+        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Caller name and number", style = MaterialTheme.typography.titleMedium)
+                Text("A saved contact photo fills the incoming call screen. Choose which details appear above it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                listOf(true to "Name + number", false to "Name only").forEach { (value, label) ->
+                    Row(Modifier.fillMaxWidth().selectable(
+                        selected = settings.showNumberWithName == value,
+                        role = Role.RadioButton,
+                        onClick = { preferences.showNumberWithName = value },
+                    ).heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = settings.showNumberWithName == value, onClick = null)
+                        Spacer(Modifier.width(10.dp))
+                        Text(label, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                Text("Unknown or unsaved numbers still appear, so you can identify the caller.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
         SectionLabel("SOUNDS")
         SettingRow(Symbol.BELL, "Ringtones & message tones", "5 ringtones · 5 message tones · Preview and choose", null, onManageTones)
 

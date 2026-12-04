@@ -66,7 +66,7 @@ class CallActivity : ComponentActivity() {
                 val subscription = preferences.observe { settings = preferences.snapshot() }
                 onDispose { subscription.close() }
             }
-            SCallerTheme(settings.appearance) { CallScreen(this, preferredId, initialKeypad, settings.keypadHand) }
+            SCallerTheme(settings.appearance) { CallScreen(this, preferredId, initialKeypad, settings.keypadHand, settings.showNumberWithName) }
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -151,7 +151,7 @@ class CallActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeypad: Boolean, keypadHand: String) {
+private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeypad: Boolean, keypadHand: String, showNumberWithName: Boolean) {
     val state by CallController.state.collectAsStateWithLifecycle()
     val protection by CallTouchProtection.state.collectAsStateWithLifecycle()
     var preferredId by rememberSaveable { mutableStateOf(requestedId) }
@@ -216,6 +216,7 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
         state = state,
         primary = primary,
         photo = photo,
+        showNumberWithName = showNumberWithName,
         keypadOpen = keypad,
         hadCall = hadCall,
         snackbar = snackbar,
