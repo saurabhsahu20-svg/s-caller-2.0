@@ -19,11 +19,11 @@ data class ToneSpec(
 object ToneCatalog {
     const val VERSION = "v1"
     val all: List<ToneSpec> = listOf(
-        ToneSpec("emerald_orbit", "Emerald Orbit", "Clear glass melody · bright and balanced", ToneKind.RINGTONE, 8_400),
-        ToneSpec("aurora_keys", "Aurora Keys", "Warm keys · a gentle rising phrase", ToneKind.RINGTONE, 9_200),
-        ToneSpec("neon_cascade", "Neon Cascade", "Crisp plucked notes · lively and light", ToneKind.RINGTONE, 8_000),
-        ToneSpec("lunar_bell", "Lunar Bell", "Spacious soft bells · calm and clear", ToneKind.RINGTONE, 9_600),
-        ToneSpec("velvet_pulse", "Velvet Pulse", "Rounded double pulses · easy to notice", ToneKind.RINGTONE, 8_800),
+        ToneSpec("emerald_orbit", "Emerald Orbit", "Premium bright chime · clear and forward", ToneKind.RINGTONE, 8_400),
+        ToneSpec("aurora_keys", "Aurora Keys", "Warm flagship keys · bold and balanced", ToneKind.RINGTONE, 9_200),
+        ToneSpec("neon_cascade", "Neon Cascade", "Crisp melodic alert · lively and distinct", ToneKind.RINGTONE, 8_000),
+        ToneSpec("lunar_bell", "Lunar Bell", "Wide bell melody · detailed and present", ToneKind.RINGTONE, 9_600),
+        ToneSpec("velvet_pulse", "Signature Pulse", "Bright and prominent double pulse · smooth and clear", ToneKind.RINGTONE, 8_800),
         ToneSpec("mint_drop", "Mint Drop", "A short, soft glass drop", ToneKind.NOTIFICATION, 1_050),
         ToneSpec("glass_note", "Glass Note", "Two bright, clean notes", ToneKind.NOTIFICATION, 1_300),
         ToneSpec("orbit_ping", "Orbit Ping", "A smooth rising chime", ToneKind.NOTIFICATION, 1_500),
@@ -93,7 +93,12 @@ object ToneComposer {
         output.put("WAVEfmt ".toByteArray(Charsets.US_ASCII)).putInt(16)
         output.putShort(1).putShort(1).putInt(SAMPLE_RATE).putInt(SAMPLE_RATE * 2).putShort(2).putShort(16)
         output.put("data".toByteArray(Charsets.US_ASCII)).putInt(samples.size * 2)
-        for (sample in samples) output.putShort((sample / maximum * PEAK * Short.MAX_VALUE).roundToInt().toShort())
+        for (sample in samples) {
+            // Raise low-level details gently while retaining the tested no-clipping peak.
+            val normalized = (sample / maximum).toDouble()
+            val enhanced = StrictMath.copySign(StrictMath.pow(abs(normalized), .86), normalized)
+            output.putShort((enhanced * PEAK * Short.MAX_VALUE).roundToInt().toShort())
+        }
         return output.array()
     }
 

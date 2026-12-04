@@ -78,12 +78,27 @@ internal fun CallPresentation(
     actions: CallPresentationActions,
     modifier: Modifier = Modifier,
     onTouchLock: (() -> Unit)? = null,
+    showNumberWithName: Boolean = true,
+    callerNameSize: String = "default",
 ) {
     val hasPhoto = primary != null && !primary.isConference && photo != null
+    val gradientFallback = primary?.state == CallStatus.RINGING && !hasPhoto
     val outerColors = MaterialTheme.colorScheme
-    MaterialTheme(colorScheme = if (hasPhoto) photoColors(outerColors) else outerColors) {
+    MaterialTheme(colorScheme = if (hasPhoto || gradientFallback) photoColors(outerColors) else outerColors) {
         val colors = MaterialTheme.colorScheme
         Box(modifier.fillMaxSize().background(colors.background).testTag("call-scene")) {
+            if (gradientFallback) {
+                // A distinctive, original violet-blue fallback when a saved photo is unavailable.
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                    listOf(Color(0xFF8B82F0), Color(0xFF5E5AE9), Color(0xFFB7A2EA), Color(0xFFD4BDE5))
+                )).testTag("incoming-violet-gradient"))
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                    0f to Color(0xFF201A52).copy(alpha = .36f),
+                    .28f to Color.Transparent,
+                    .68f to Color.Transparent,
+                    1f to Color(0xFF111136).copy(alpha = .54f),
+                )))
+            }
             if (hasPhoto) {
                 Image(
                     bitmap = photo!!,
@@ -94,12 +109,12 @@ internal fun CallPresentation(
                 )
                 // The photograph fills the whole window, including behind system bars and controls.
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = .70f),
-                    .12f to Color.Black.copy(alpha = .57f),
-                    .32f to Color.Black.copy(alpha = .12f),
-                    .55f to Color.Black.copy(alpha = .28f),
-                    .78f to Color.Black.copy(alpha = .73f),
-                    1f to Color.Black.copy(alpha = .94f),
+                    0f to Color.Black.copy(alpha = .67f),
+                    .14f to Color.Black.copy(alpha = .34f),
+                    .32f to Color.Black.copy(alpha = .02f),
+                    .60f to Color.Black.copy(alpha = .08f),
+                    .82f to Color.Black.copy(alpha = .48f),
+                    1f to Color.Black.copy(alpha = .79f),
                 )))
             }
             Scaffold(
@@ -157,8 +172,8 @@ internal fun CallPresentation(
                             compact || compactWindow -> 40.dp
                             primary.state == CallStatus.RINGING -> (maxHeight * .34f).coerceIn(112.dp, 260.dp)
                             primary.state == CallStatus.DIALING || primary.state == CallStatus.CONNECTING ->
-                                (maxHeight * .24f).coerceIn(104.dp, 212.dp)
-                            else -> (maxHeight * .20f).coerceIn(80.dp, 148.dp)
+                                (maxHeight * if (hasPhoto) .39f else .24f).coerceIn(104.dp, 350.dp)
+                            else -> (maxHeight * if (hasPhoto) .30f else .20f).coerceIn(80.dp, 260.dp)
                         }
                         Column(
                             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -195,13 +210,13 @@ internal fun CallPresentation(
                             if (hasPhoto) {
                                 // Identity stays above the central portrait area instead of covering the face.
                                 Spacer(Modifier.height(12.dp))
-                                CallerIdentity(primary, onPhoto = true, compact = compactWindow)
+                                CallerIdentity(primary, onPhoto = true, compact = compactWindow, showNumberWithName = showNumberWithName, callerNameSize = callerNameSize)
                                 Spacer(Modifier.height(photoSpace))
                             } else {
                                 Spacer(Modifier.height(if (compact) 16.dp else 24.dp))
                                 CallerPortrait(primary, compact)
                                 Spacer(Modifier.height(if (compact) 16.dp else 24.dp))
-                                CallerIdentity(primary, onPhoto = false, compact = compactWindow)
+                                CallerIdentity(primary, onPhoto = false, compact = compactWindow, showNumberWithName = showNumberWithName, callerNameSize = callerNameSize)
                             }
                             if (primary.isConference && primary.participants.isNotEmpty()) {
                                 Text("${primary.participants.size} participants", style = MaterialTheme.typography.bodyMedium,
@@ -220,24 +235,24 @@ internal fun CallPresentation(
                                 val controlsEnabled = primary.state !in setOf(CallStatus.DISCONNECTED, CallStatus.DISCONNECTING)
                                 Column(
                                     Modifier.fillMaxWidth()
-                                        .background(if (hasPhoto) colors.surface.copy(alpha = .82f) else Color.Transparent, RoundedCornerShape(28.dp))
-                                        .padding(horizontal = if (hasPhoto) 10.dp else 0.dp, vertical = if (hasPhoto) 20.dp else 0.dp)
+                                        .background(if (hasPhoto) colors.surface.copy(alpha = .36f) else Color.Transparent, RoundedCornerShape(24.dp))
+                                        .padding(horizontal = if (hasPhoto) 8.dp else 0.dp, vertical = if (hasPhoto) 12.dp else 0.dp)
                                         .testTag("call-controls-panel"),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                        ToggleControl("Mute", Symbol.MIC, state.muted, controlsEnabled) { actions.onMute(!state.muted) }
-                                        ToggleControl("Keypad", Symbol.KEYPAD, keypadOpen, primary.state == CallStatus.ACTIVE, actions.onKeypad)
+                                        ToggleControl("Mute", Symbol.MIC, state.muted, controlsEnabled, compact = hasPhoto) { actions.onMute(!state.muted) }
+                                        ToggleControl("Keypad", Symbol.KEYPAD, keypadOpen, primary.state == CallStatus.ACTIVE, compact = hasPhoto, onClick = actions.onKeypad)
                                         val selectedOutput = state.availableAudioOutputs.firstOrNull { it.id == state.selectedAudioOutputId }
                                         ToggleControl("Audio", Symbol.VOLUME,
                                             selectedOutput != null && selectedOutput.type != AudioOutputType.EARPIECE,
-                                            controlsEnabled && state.availableAudioOutputs.isNotEmpty(), actions.onAudio)
+                                            controlsEnabled && state.availableAudioOutputs.isNotEmpty(), compact = hasPhoto, onClick = actions.onAudio)
                                     }
                                     state.availableAudioOutputs.firstOrNull { it.id == state.selectedAudioOutputId }?.let { output ->
                                         Text(output.label, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
                                             modifier = Modifier.padding(top = 12.dp), textAlign = TextAlign.Center)
                                     }
-                                    Spacer(Modifier.height(12.dp))
+                                    Spacer(Modifier.height(if (hasPhoto) 4.dp else 12.dp))
                                     MultiCallControls(primary, state,
                                         onHold = { actions.onHold(primary.id, primary.state != CallStatus.HOLDING) },
                                         onSwap = actions.onSwap,
@@ -254,11 +269,8 @@ internal fun CallPresentation(
                                 }
                             }
                             Spacer(Modifier.height(28.dp))
-                            Surface(color = if (hasPhoto) colors.surface.copy(alpha = .82f) else Color.Transparent,
-                                shape = RoundedCornerShape(20.dp)) {
-                                Text("Mobile network call", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = if (hasPhoto) 10.dp else 0.dp,
-                                        vertical = if (hasPhoto) 5.dp else 0.dp))
+                            if (!hasPhoto) Surface(color = Color.Transparent, shape = RoundedCornerShape(20.dp)) {
+                                Text("Mobile network call", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                             }
                             Spacer(Modifier.height(12.dp))
                         }
@@ -270,21 +282,34 @@ internal fun CallPresentation(
 }
 
 @Composable
-private fun CallerIdentity(call: CallInfo, onPhoto: Boolean, compact: Boolean) {
+private fun CallerIdentity(call: CallInfo, onPhoto: Boolean, compact: Boolean, showNumberWithName: Boolean, callerNameSize: String) {
     val colors = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxWidth()
-            .background(if (onPhoto) colors.surface.copy(alpha = .78f) else Color.Transparent, RoundedCornerShape(24.dp))
-            .padding(horizontal = if (onPhoto) 16.dp else 0.dp, vertical = if (onPhoto) 16.dp else 0.dp)
+            // Soft text-only shading, maintaining legibility over even bright white photos.
+            .background(if (onPhoto) Brush.verticalGradient(
+                listOf(Color.Black.copy(alpha = .70f), Color.Black.copy(alpha = .60f))
+            ) else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)), RoundedCornerShape(20.dp))
+            .padding(horizontal = if (onPhoto) 8.dp else 0.dp, vertical = if (onPhoto) 8.dp else 0.dp)
             .testTag("call-identity-panel"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(call.displayName.ifBlank { call.number.ifBlank { "Unknown caller" } },
             modifier = Modifier.testTag("call-caller-name"),
-            style = MaterialTheme.typography.headlineLarge.copy(fontSize = if (compact) 30.sp else 34.sp,
-                lineHeight = if (compact) 37.sp else 41.sp),
+            style = MaterialTheme.typography.headlineLarge.copy(
+                fontSize = when (callerNameSize) {
+                    "small" -> if (compact) 29.sp else 32.sp
+                    "large" -> if (compact) 40.sp else 50.sp
+                    else -> if (compact) 35.sp else 42.sp
+                },
+                lineHeight = when (callerNameSize) {
+                    "small" -> if (compact) 35.sp else 39.sp
+                    "large" -> if (compact) 48.sp else 58.sp
+                    else -> if (compact) 42.sp else 50.sp
+                }),
             color = colors.onSurface, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        if (call.number.isNotBlank() && call.number != call.displayName) {
+        if (call.number.isNotBlank() && call.number != call.displayName &&
+            (showNumberWithName || call.savedContactName.isNullOrBlank())) {
             Spacer(Modifier.height(8.dp))
             Text(call.number, style = MaterialTheme.typography.titleLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
         }
@@ -398,17 +423,17 @@ private fun CallAction(label: String, symbol: Symbol, background: Color, enabled
 }
 
 @Composable
-private fun ToggleControl(label: String, symbol: Symbol, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun ToggleControl(label: String, symbol: Symbol, selected: Boolean, enabled: Boolean, compact: Boolean = false, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(min = 76.dp)) {
         FilledIconToggleButton(checked = selected, onCheckedChange = { onClick() }, enabled = enabled,
-            modifier = Modifier.size(64.dp), colors = IconButtonDefaults.filledIconToggleButtonColors(
+            modifier = Modifier.size(if (compact) 54.dp else 64.dp), colors = IconButtonDefaults.filledIconToggleButtonColors(
                 containerColor = MaterialTheme.colorScheme.surfaceVariant,
                 checkedContainerColor = MaterialTheme.colorScheme.primaryContainer)) {
-            SIcon(symbol, Modifier.size(26.dp),
+            SIcon(symbol, Modifier.size(if (compact) 23.dp else 26.dp),
                 if (enabled) if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                 else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f), label)
         }
-        Spacer(Modifier.height(9.dp))
+        Spacer(Modifier.height(if (compact) 4.dp else 9.dp))
         Text(label, style = MaterialTheme.typography.labelLarge,
             color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
     }
