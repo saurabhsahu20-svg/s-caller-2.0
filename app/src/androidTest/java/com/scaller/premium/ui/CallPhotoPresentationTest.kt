@@ -32,6 +32,7 @@ import com.scaller.premium.telecom.AudioOutput
 import com.scaller.premium.telecom.AudioOutputType
 import com.scaller.premium.telecom.CallInfo
 import com.scaller.premium.telecom.CallStatus
+import com.scaller.premium.telecom.CallerVerification
 import com.scaller.premium.telecom.CallUiState
 import com.scaller.premium.telecom.ConferenceParticipant
 import com.scaller.premium.testutil.capturePreview
@@ -72,6 +73,22 @@ class CallPhotoPresentationTest {
         compose.waitForIdle()
     }
 
+    @Test fun callerIdentificationDisplaysNetworkSignalWithoutFalseSpamClaims() {
+        call.value = call.value.copy(callerVerification = CallerVerification.PASSED)
+        show()
+        compose.onNodeWithTag("caller-identification-badge").assertIsDisplayed()
+        compose.onNodeWithText("Network verified number").assertIsDisplayed()
+        compose.runOnIdle {
+            call.value = call.value.copy(callerVerification = CallerVerification.FAILED)
+        }
+        compose.onNodeWithText("Caller number verification failed").assertIsDisplayed()
+        compose.runOnIdle {
+            call.value = call.value.copy(callerVerification = CallerVerification.NOT_VERIFIED,
+                savedContactName = "Mira Rao")
+        }
+        compose.onNodeWithText("Saved contact").assertIsDisplayed()
+    }
+
     @Test fun incomingPhotoCoversScene_andSliderStillAnswersTheExactCaller() {
         show()
         assertPhotoCoversScene()
@@ -97,7 +114,11 @@ class CallPhotoPresentationTest {
         compose.runOnIdle { call.value = call.value.copy(state = CallStatus.ACTIVE) }
         compose.onNodeWithText("CONNECTED").assertIsDisplayed()
         compose.onNodeWithContentDescription("End call").assertIsDisplayed().assertIsEnabled()
-        listOf("Mute", "Keypad", "Audio", "Hold", "Add call").forEach { label ->
+        // Quick actions stay beside the pinned red End button; secondary controls can scroll.
+        listOf("Mute", "Keypad", "Audio").forEach { label ->
+            compose.onNodeWithContentDescription(label).assertIsDisplayed().assertIsEnabled().performClick()
+        }
+        listOf("Hold", "Add call").forEach { label ->
             compose.onNodeWithContentDescription(label).performScrollTo().assertIsEnabled().performClick()
         }
         compose.onNodeWithContentDescription("End call").assertIsDisplayed().assertIsEnabled().performClick()
@@ -143,6 +164,51 @@ class CallPhotoPresentationTest {
         compose.runOnIdle { assertEquals(listOf("decline:photo-waiting", "end:photo-connected"), events) }
     }
 
+    @Test fun blueGlassOutgoingHasIndependentAppearance_andActiveControlsRemainAvailable() {
+        call.value = call.value.copy(state = CallStatus.DIALING, canHold = true)
+        showWithOutgoingStyle("glass")
+        compose.onNodeWithTag("outgoing-blue-glass-background").assertExists()
+        compose.onNodeWithTag("call-full-screen-photo").assertDoesNotExist()
+        compose.onNodeWithText("Mira Rao").assertIsDisplayed()
+        compose.onNodeWithText("CALLING").assertIsDisplayed()
+        compose.onNodeWithContentDescription("End call").assertIsDisplayed().assertIsEnabled()
+        compose.runOnIdle { call.value = call.value.copy(state = CallStatus.ACTIVE) }
+        compose.onNodeWithText("CONNECTED").assertIsDisplayed()
+        listOf("Mute", "Keypad", "Audio").forEach { label ->
+            compose.onNodeWithContentDescription(label).assertIsDisplayed().assertIsEnabled()
+        }
+        listOf("Hold", "Add call").forEach { label ->
+            compose.onNodeWithContentDescription(label).performScrollTo().assertIsEnabled()
+        }
+    }
+
+    @Test fun blueGlassStyleDoesNotChangeIncomingCallScreen() {
+        showWithOutgoingStyle("glass")
+        assertPhotoCoversScene()
+        compose.onNodeWithTag("outgoing-blue-glass-background").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Slide right to answer").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithContentDescription("Slide left to decline").assertIsDisplayed().assertIsEnabled()
+    }
+
+    private fun showWithOutgoingStyle(style: String) {
+        compose.setContent {
+            SCallerTheme("emerald") {
+                val current = call.value
+                CallPresentation(
+                    CallUiState(
+                        calls = listOf(current), canAddCall = true,
+                        availableAudioOutputs = listOf(AudioOutput("earpiece", "Earpiece", AudioOutputType.EARPIECE)),
+                        selectedAudioOutputId = "earpiece",
+                    ),
+                    current, photo.value, keypadOpen = false, hadCall = true,
+                    snackbar = remember { SnackbarHostState() }, actions = actions(),
+                    modifier = Modifier.fillMaxSize(), outgoingCallStyle = style,
+                )
+            }
+        }
+        compose.waitForIdle()
+    }
+
     @Test fun missingPhotoUsesInitials_andConferenceNeverBorrowsAPersonPhoto() {
         photo.value = null
         call.value = call.value.copy(state = CallStatus.DIALING)
@@ -161,7 +227,7 @@ class CallPhotoPresentationTest {
         compose.onNodeWithTag("call-full-screen-photo").assertDoesNotExist()
         compose.onNodeWithTag("call-fallback-portrait").assertIsDisplayed()
         compose.onNodeWithText("2 participants").assertIsDisplayed()
-        compose.onNodeWithContentDescription("End conference").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithContentDescription("End conference").assertIsDisplayed().assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(listOf("end:conference"), events) }
     }
 

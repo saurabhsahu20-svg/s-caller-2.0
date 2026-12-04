@@ -7,6 +7,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -39,6 +41,35 @@ fun ToneSettingsSheet(callInProgress: Boolean, onDismiss: () -> Unit, onMessageA
     var applying by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeIsError by remember { mutableStateOf(false) }
+    var importGeneration by remember { mutableIntStateOf(0) }
+    var importing by remember { mutableStateOf(false) }
+    var bundledReady by remember { mutableStateOf(false) }
+    var readyToneIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // Asset extraction and disk metadata must never block Compose's first frame.
+    LaunchedEffect(context, importGeneration) {
+        val (bundled, ready) = withContext(Dispatchers.IO) {
+            val hasAssets = ToneFiles.bundledAvailable(context)
+            val ids = ToneCatalog.importedRingtones.filter { ToneFiles.imported(context, it) != null }
+                .map { it.id }.toSet()
+            (hasAssets && ids.size == ToneCatalog.importedRingtones.size) to ids
+        }
+        bundledReady = bundled
+        readyToneIds = ready
+    }
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { chosen ->
+        if (chosen.isNotEmpty()) {
+            importing = true
+            scope.launch {
+                try {
+                    val result = ToneImporter.import(context, chosen)
+                    importGeneration++
+                    notice = "Imported ${result.imported} of 10 ringtones." +
+                        if (result.errors.isNotEmpty()) " Some files were skipped: ${result.errors.first()}" else ""
+                    noticeIsError = result.errors.isNotEmpty()
+                } finally { importing = false }
+            }
+        }
+    }
     val controller = remember(context) { TonePreviewController(context) { preview = it } }
     val hasCall by rememberUpdatedState(callInProgress)
     fun refresh() {
@@ -73,7 +104,11 @@ fun ToneSettingsSheet(callInProgress: Boolean, onDismiss: () -> Unit, onMessageA
         containerColor = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
         TonePickerContent(
             kind = kind, canWrite = allowed, selectedId = selected[kind], preview = preview,
-            applying = applying, callInProgress = callInProgress,
+            applying = applying || importing, callInProgress = callInProgress,
+            importGeneration = importGeneration,
+            bundledReady = bundledReady,
+            readyToneIds = readyToneIds,
+            onImport = { if (!importing && !applying && !callInProgress) importPicker.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/*")) },
             notice = preview.error ?: notice, noticeIsError = preview.error != null || noticeIsError,
             onKind = { controller.stop(); kind = it; notice = null },
             onPreview = { tone ->
@@ -127,7 +162,12 @@ fun TonePickerContent(
     onMessageAppSettings: () -> Unit,
     onSoundSettings: () -> Unit,
     onClose: () -> Unit,
+    onImport: () -> Unit = {},
+    importGeneration: Int = 0,
+    bundledReady: Boolean = false,
+    readyToneIds: Set<String> = emptySet(),
 ) {
+    val context = LocalContext.current
     val scroll = remember(kind) { ScrollState(0) }
     Column(Modifier.fillMaxWidth().fillMaxHeight(.92f).testTag("tone-picker")) {
         Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -139,16 +179,27 @@ fun TonePickerContent(
         Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ToneKind.entries.forEach { option ->
                 FilterChip(selected = option == kind, onClick = { onKind(option) }, enabled = !applying,
-                    label = { Text(if (option == ToneKind.RINGTONE) "Ringtones · 5" else "Message tones · 5") },
+                    label = { Text(if (option == ToneKind.RINGTONE) "Ringtones · 10" else "Message tones · 5") },
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("tone-kind-${option.name}"))
             }
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)
             .padding(horizontal = 22.dp).padding(top = 12.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(if (kind == ToneKind.RINGTONE) "Five original melodies for incoming calls. Choose a preview, then set your favourite."
-                else "Five short message tones. Sets your phone's default notification sound; your messaging app may use a separate sound.",
+            Text(if (kind == ToneKind.RINGTONE) {
+                if (bundledReady) "Ten professional 30-second tunes are built into S Caller. Preview and set one — no import needed."
+                else "Ten 30-second tones. This build does not contain bundled MP3s, so import the tone pack."
+            } else "Five short message tones. Sets your phone's default notification sound; your messaging app may use a separate sound.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (kind == ToneKind.RINGTONE && !bundledReady) {
+                FilledTonalButton(onClick = onImport, enabled = !applying && !callInProgress,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("tone-import-mp3")) {
+                    Text("Import 10 MP3 ringtones")
+                }
+                Text("Extract the ringtone ZIP, then select all ten MP3 files. Music stays on this phone; the older five ringtone choices have been replaced.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (kind == ToneKind.NOTIFICATION) OutlinedButton(onClick = onMessageAppSettings, enabled = !applying,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("tone-message-settings")) {
                 Text("Messaging app sound settings")
@@ -176,9 +227,10 @@ fun TonePickerContent(
                     modifier = Modifier.fillMaxWidth().testTag("tone-notice").semantics { liveRegion = LiveRegionMode.Polite })
             }
             ToneCatalog.forKind(kind).forEach { tone ->
+                val importedReady = !ToneCatalog.isImported(tone) || tone.id in readyToneIds
                 ToneChoiceCard(tone, tone.id == selectedId, preview,
-                    previewEnabled = !applying && !callInProgress,
-                    applyEnabled = canWrite && !applying && !callInProgress && tone.id != selectedId,
+                    previewEnabled = importedReady && !applying && !callInProgress,
+                    applyEnabled = importedReady && canWrite && !applying && !callInProgress && tone.id != selectedId,
                     onPreview = { onPreview(tone) }, onApply = { onApply(tone) })
             }
             Text("Preview uses media volume. Incoming calls follow your phone's ringtone volume, silent mode and Do Not Disturb.",
