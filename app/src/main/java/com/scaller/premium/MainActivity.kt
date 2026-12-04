@@ -138,6 +138,9 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     var speedDialVisible by rememberSaveable { mutableStateOf(false) }
     var speedDialInitialSlot by rememberSaveable { mutableStateOf<Int?>(null) }
     var toneSettingsVisible by rememberSaveable { mutableStateOf(false) }
+    var mergeSource by remember { mutableStateOf<ContactEntry?>(null) }
+    var mergeBusy by remember { mutableStateOf(false) }
+    var mergeError by remember { mutableStateOf<String?>(null) }
     var networkSimDefaults by remember { mutableStateOf(NetworkSimDefaults()) }
     DisposableEffect(preferences, speedDialPreferences) {
         val observer = preferences.observe { speedDialAssignments = speedDialPreferences.load() }
@@ -617,6 +620,7 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             accountPickerVisible = false
             speedDialVisible = false
             toneSettingsVisible = false
+            mergeSource = null
             searchOpen = false
             search = ""
             contactDeleteGeneration++
@@ -723,6 +727,29 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             onEdit = { cancelContactDelete(); clearEditorFocus(); editPhoto(current) },
             onDelete = { requestContactDelete(current) }, onDismiss = ::closeContactDetails,
             busy = contactDeleteBusy || loading, errorMessage = contactDeleteError)
+    }
+    mergeSource?.let { source ->
+        ContactMergeSheet(source, contacts, mergeBusy, mergeError,
+            onConfirm = { other ->
+                if (!mergeBusy) {
+                    mergeBusy = true
+                    mergeError = null
+                    scope.launch {
+                        try {
+                            val result = ContactMerge.mergeConfirmed(context, source, other)
+                            result.onSuccess {
+                                mergeSource = null
+                                message("Merge requested. Refreshing contacts.")
+                                refreshAccess()
+                            }.onFailure { mergeError = it.message ?: "Contacts could not be merged." }
+                        } finally {
+                            mergeBusy = false
+                        }
+                    }
+                }
+            },
+            onDismiss = { if (!mergeBusy) { mergeSource = null; mergeError = null } },
+        )
     }
     contactDeleteRequest?.let { request ->
         ContactDeleteConfirmationDialog(name = request.name, numbers = request.numbers,
