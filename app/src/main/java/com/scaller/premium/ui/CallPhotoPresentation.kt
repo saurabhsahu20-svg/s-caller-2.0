@@ -36,6 +36,8 @@ import com.scaller.premium.telecom.CallInfo
 import com.scaller.premium.telecom.CallStatus
 import com.scaller.premium.telecom.CallerVerification
 import com.scaller.premium.telecom.CallUiState
+import com.scaller.premium.data.SpamAssessment
+import com.scaller.premium.data.WarningStrength
 import kotlinx.coroutines.delay
 
 /** Explicit UI actions: the activity/controller still own and revalidate every call operation. */
@@ -96,6 +98,10 @@ internal fun CallPresentation(
     showNumberWithName: Boolean = true,
     callerNameSize: String = "default",
     outgoingCallStyle: String = "photo",
+    posterDepthEnabled: Boolean = false,
+    posterFocus: String = "top",
+    posterStrength: String = "balanced",
+    spamAssessment: SpamAssessment? = null,
 ) {
     // Incoming-call presentation is independent of the selected outgoing style.
     val blueGlass = primary != null && primary.state != CallStatus.RINGING && outgoingCallStyle == "glass"
@@ -133,12 +139,12 @@ internal fun CallPresentation(
                 )))
             }
             if (hasPhoto) {
-                Image(
-                    bitmap = photo!!,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter,
-                    modifier = Modifier.matchParentSize().testTag("call-full-screen-photo"),
+                DepthCallerPoster(
+                    photo = photo!!,
+                    enabled = posterDepthEnabled,
+                    focus = posterFocus,
+                    strength = posterStrength,
+                    modifier = Modifier.matchParentSize(),
                 )
                 // The photograph fills the whole window, including behind system bars and controls.
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
@@ -252,6 +258,10 @@ internal fun CallPresentation(
                             }
                             Spacer(Modifier.height(if (compact || compactWindow) 18.dp else 30.dp))
                             StatusBadge(primary)
+                            if (primary.state == CallStatus.RINGING && spamAssessment?.showWarning == true) {
+                                Spacer(Modifier.height(10.dp))
+                                SpamWarningCard(spamAssessment)
+                            }
                             if (state.operationInProgress) {
                                 Spacer(Modifier.height(12.dp))
                                 LinearProgressIndicator(Modifier.width(120.dp))
@@ -311,6 +321,34 @@ internal fun CallPresentation(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpamWarningCard(assessment: SpamAssessment) {
+    val reported = assessment.strength == WarningStrength.REPORTED
+    val tint = if (reported) Color(0xFFFFB7A0) else Color(0xFFFFD38E)
+    Surface(
+        modifier = Modifier.fillMaxWidth().testTag("incoming-spam-warning"),
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xFF2A1213).copy(alpha = .93f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, tint.copy(alpha = .7f)),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SIcon(Symbol.SHIELD, Modifier.size(25.dp), tint)
+            Spacer(Modifier.width(9.dp))
+            Column {
+                Text(assessment.heading, style = MaterialTheme.typography.titleSmall, color = tint)
+                Text(assessment.explanation,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFFFE6D9),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
             }
         }
     }

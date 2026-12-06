@@ -242,6 +242,10 @@ fun CallHistoryDetailsSheet(
     onDeleteSelected: ((List<Long>) -> Unit)? = null,
     onWhatsApp: (() -> Unit)? = null,
     onTelegram: (() -> Unit)? = null,
+    onReportSpam: (() -> Unit)? = null,
+    onTrustCaller: (() -> Unit)? = null,
+    onClearSpamFlag: (() -> Unit)? = null,
+    callerFlagLabel: String? = null,
 ) {
     val counts = callHistoryCounts(history)
     val orderedHistory = remember(history) { history.sortedWith(compareByDescending<RecentCall> { it.timestamp }.thenByDescending { it.id }) }
@@ -286,6 +290,15 @@ fun CallHistoryDetailsSheet(
                         }
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                             DropdownMenuItem(text = { Text("Selected call details") }, onClick = { menuExpanded = false; showRecordedDetails = !showRecordedDetails })
+                            if (hasNumber && onReportSpam != null) DropdownMenuItem(
+                                text = { Text("Mark/report spam or scam") },
+                                onClick = { menuExpanded = false; onReportSpam() })
+                            if (hasNumber && onTrustCaller != null) DropdownMenuItem(
+                                text = { Text("Mark this caller as trusted") },
+                                onClick = { menuExpanded = false; onTrustCaller() })
+                            if (hasNumber && onClearSpamFlag != null && callerFlagLabel != null) DropdownMenuItem(
+                                text = { Text("Clear my caller report") },
+                                onClick = { menuExpanded = false; onClearSpamFlag() })
                             if (onEditNumber != null) DropdownMenuItem(text = { Text("Edit number before call") }, enabled = hasNumber,
                                 onClick = { menuExpanded = false; onEditNumber() })
                             if (onEditContact != null) DropdownMenuItem(text = { Text("Edit saved contact") },
@@ -300,6 +313,14 @@ fun CallHistoryDetailsSheet(
                         }
                     }
                     IconButton(onClick = onDismiss) { SIcon(Symbol.CLOSE, description = "Close call details") }
+                }
+            }
+            if (callerFlagLabel != null) item(key = "caller-report-status") {
+                Surface(color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(14.dp)) {
+                    Text("Your local caller label: $callerFlagLabel",
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        style = MaterialTheme.typography.bodyMedium)
                 }
             }
             item(key = "detail-actions") {

@@ -1,6 +1,7 @@
 package com.scaller.premium
 
 import android.Manifest
+import android.app.role.RoleManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -150,6 +151,12 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     var speedDialVisible by rememberSaveable { mutableStateOf(false) }
     var speedDialInitialSlot by rememberSaveable { mutableStateOf<Int?>(null) }
     var toneSettingsVisible by rememberSaveable { mutableStateOf(false) }
+    val posterStore = remember { CallerPosterStore(context) }
+    val spamReports = remember { SpamReportStore(context) }
+    var posterRevision by remember { mutableIntStateOf(0) }
+    var spamRevision by remember { mutableIntStateOf(0) }
+    var pendingPosterNumbers by remember { mutableStateOf<List<String>>(emptyList()) }
+    var spamReportPendingNumber by rememberSaveable { mutableStateOf<String?>(null) }
     var mergeSource by remember { mutableStateOf<ContactEntry?>(null) }
     var mergeBusy by remember { mutableStateOf(false) }
     var mergeError by remember { mutableStateOf<String?>(null) }
@@ -211,6 +218,43 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     val callState by CallController.state.collectAsStateWithLifecycle()
 
     fun message(text: String) { scope.launch { snack.showSnackbar(text) } }
+    val posterPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val selected = pendingPosterNumbers
+        pendingPosterNumbers = emptyList()
+        if (uri == null || selected.isEmpty()) return@rememberLauncherForActivityResult
+        val allowed = runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }.isSuccess
+        if (!allowed) {
+            message("The selected photo cannot be kept after restarting the app. Select a photo from your device's files.")
+        } else if (selected.count { posterStore.set(it, uri) } == selected.size) {
+            posterRevision++
+            message("Full-screen caller poster saved for this contact.")
+        } else message("This poster could not be saved. Check the contact number.")
+    }
+    val screeningRoleRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        refresh++
+        if (it.resultCode == android.app.Activity.RESULT_OK) message("Caller ID screening access enabled.")
+    }
+    val screeningManager = remember { if (Build.VERSION.SDK_INT >= 29)
+        context.getSystemService(RoleManager::class.java) else null }
+    val screeningActive = remember(refresh) {
+        if (Build.VERSION.SDK_INT >= 29)
+            runCatching { screeningManager?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true }.getOrDefault(false)
+        else false
+    }
+    fun requestScreeningRole() {
+        if (Build.VERSION.SDK_INT < 29 || screeningManager == null ||
+            !runCatching { screeningManager.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) }.getOrDefault(false)) {
+            message("Call screening role is not available on this phone."); return
+        }
+        if (screeningActive) {
+            message("S Caller is already your call screening app."); return
+        }
+        runCatching {
+            screeningRoleRequest.launch(screeningManager.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING))
+        }.onFailure { message("Open your phone's default app settings to set S Caller as caller ID app.") }
+    }
     fun refreshAccess() {
         access = DeviceAccess.read(context)
         phoneStateAllowed = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
@@ -922,7 +966,21 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             onAddNumber = { closeContactDetails(); editPhoto(current) },
             onRemoveNumber = ::requestNumberDelete,
             onDismiss = ::closeContactDetails,
-            busy = contactDeleteBusy || loadingContacts, errorMessage = contactDeleteError)
+            busy = contactDeleteBusy || loadingContacts, errorMessage = contactDeleteError,
+            hasCustomPoster = remember(current, numbers, posterRevision) {
+                numbers.any { posterStore.get(it.number) != null }
+            },
+            onChoosePoster = {
+                val allNumbers = (numbers.map { it.number } + current.number).filter(String::isNotBlank).distinct()
+                pendingPosterNumbers = allNumbers
+                runCatching { posterPicker.launch(arrayOf("image/*")) }
+                    .onFailure { pendingPosterNumbers = emptyList(); message("Gallery could not be opened.") }
+            },
+            onClearPoster = {
+                (numbers.map { it.number } + current.number).distinct().forEach(posterStore::remove)
+                posterRevision++
+                message("Custom poster removed; contact photo will be used.")
+            })
     }
     mergeSource?.let { source ->
         ContactMergeSheet(source, contacts, mergeBusy, mergeError,
@@ -978,6 +1036,47 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             onDeleteSelected = { ids -> requestDelete(ids) },
             onWhatsApp = { openSocial(SocialApp.WHATSAPP, detailCall.number) },
             onTelegram = { openSocial(SocialApp.TELEGRAM, detailCall.number) },
+            callerFlagLabel = remember(detailCall.number, spamRevision) {
+                spamReports.label(detailCall.number)?.displayName
+            },
+            onReportSpam = { spamReportPendingNumber = detailCall.number },
+            onTrustCaller = {
+                spamReports.report(detailCall.number, SpamCategory.TRUSTED)
+                spamRevision++
+                message("Caller marked trusted on this phone.")
+            },
+            onClearSpamFlag = {
+                spamReports.clear(detailCall.number)
+                spamRevision++
+                message("Your local spam label was cleared.")
+            },
+        )
+    }
+    spamReportPendingNumber?.let { reportedNumber ->
+        AlertDialog(
+            onDismissRequest = { spamReportPendingNumber = null },
+            title = { Text("Mark this number") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Your report stays on this device. It helps warn you next time but is not shared with other callers.")
+                    listOf(
+                        SpamCategory.SUSPECTED_SCAM,
+                        SpamCategory.LOAN,
+                        SpamCategory.TELEMARKETING,
+                        SpamCategory.OTHER,
+                    ).forEach { category ->
+                        OutlinedButton(onClick = {
+                            spamReports.report(reportedNumber, category)
+                            spamRevision++
+                            spamReportPendingNumber = null
+                            message(category.displayName + " · saved locally")
+                        }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text(category.displayName)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { spamReportPendingNumber = null }) { Text("Done") } }
         )
     }
 
@@ -1265,6 +1364,8 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
                     onSmsSim = { openSimNetworkSettings(context).onFailure { message(it.message ?: "Open your phone's SIM settings to choose the SMS SIM.") } },
                     onDataSim = { openSimNetworkSettings(context).onFailure { message(it.message ?: "Open your phone's SIM settings to choose the mobile data SIM.") } },
                     onManageTones = { invalidateOutgoingRequest(); clearEditorFocus(); toneSettingsVisible = true },
+                    screeningRoleGranted = screeningActive,
+                    onRequestScreeningRole = ::requestScreeningRole,
                 )
                 else -> {
                     val contactsPage = destination != Destination.RECENTS
