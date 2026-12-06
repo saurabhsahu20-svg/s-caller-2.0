@@ -338,7 +338,7 @@ private fun CallerIdentity(call: CallInfo, onPhoto: Boolean, compact: Boolean, s
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val identityLabel = call.displayName.ifBlank { call.number.ifBlank { "Unknown caller" } }
-            .replace('\\n', ' ').replace('\\r', ' ')
+            .replace(10.toChar(), ' ').replace(13.toChar(), ' ')
         val preferredSize = when (callerNameSize) {
             "small" -> if (compact) 31.sp else 38.sp
             "large" -> if (compact) 46.sp else 62.sp
@@ -406,7 +406,7 @@ private fun CallerIdentity(call: CallInfo, onPhoto: Boolean, compact: Boolean, s
             (showNumberWithName || call.savedContactName.isNullOrBlank())) {
             Spacer(Modifier.height(8.dp))
             BasicText(
-                text = call.number.replace('\\n', ' ').replace('\\r', ' '),
+                text = call.number.replace(10.toChar(), ' ').replace(13.toChar(), ' '),
                 modifier = Modifier.fillMaxWidth().testTag("call-caller-number"),
                 style = MaterialTheme.typography.titleLarge.copy(
                     color = colors.onSurfaceVariant,
