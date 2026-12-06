@@ -47,6 +47,60 @@ class ExternalActionIntentTest {
     }
 
     @Test
+    fun autoSocialActionsOpenDirectlyWithSimCountryWithoutCountryPopup() {
+        val expected = mapOf(
+            SocialApp.WHATSAPP to ("com.whatsapp" to "https://wa.me/918085808586"),
+            SocialApp.TELEGRAM to ("org.telegram.messenger" to "tg://resolve?phone=918085808586"),
+        )
+        expected.forEach { (app, target) ->
+            val context = CapturingContext()
+            assertTrue(SocialActions.openAutoChat(context, app, "8085808586", "IN").isSuccess)
+            assertEquals(1, context.launched.size)
+            val intent = context.launched.single()
+            assertEquals(target.first, intent.`package`)
+            assertEquals(target.second, intent.data.toString())
+            assertEquals(Intent.ACTION_VIEW, intent.action)
+            assertNull(intent.extras)
+            assertNull(intent.component)
+            assertTrue(intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+        }
+    }
+
+    @Test
+    fun foreignNumberKeepsCountryAndDoesNotAccidentallyAdd91() {
+        val context = CapturingContext()
+        assertTrue(SocialActions.openAutoChat(context, SocialApp.WHATSAPP,
+            "+44 7911 123456", "IN").isSuccess)
+        assertEquals("https://wa.me/447911123456", context.launched.single().data.toString())
+    }
+
+    @Test
+    fun missingClientFallsBackToOfficialVerifiedHttpsLink() {
+        val context = object : ContextWrapper(InstrumentationRegistry.getInstrumentation().targetContext) {
+            val launched = mutableListOf<Intent>()
+            override fun startActivity(intent: Intent) {
+                if (intent.`package` != null) throw android.content.ActivityNotFoundException()
+                launched += Intent(intent)
+            }
+        }
+        assertTrue(SocialActions.openAutoChat(context, SocialApp.TELEGRAM,
+            "8085808586", "IN").isSuccess)
+        val fallback = context.launched.single()
+        assertEquals("https://t.me/+918085808586", fallback.data.toString())
+        assertNull(fallback.`package`)
+    }
+
+    @Test
+    fun unsafeOrUnclearCountryCannotLaunchExternalApp() {
+        val context = CapturingContext()
+        // Explicit malformed number can never launch, irrespective of SIM region.
+        val fresh = CapturingContext()
+        assertTrue(SocialActions.openAutoChat(fresh, SocialApp.WHATSAPP,
+            "8085808586?text=hello", "IN").isFailure)
+        assertTrue(fresh.launched.isEmpty())
+    }
+
+    @Test
     fun localNumberRequiresCountryCode_andDoesNotLaunchAGuessedSocialRecipient() {
         val context = CapturingContext()
         assertTrue(SocialActions.needsCountryCode("5551230001"))

@@ -54,6 +54,7 @@ import com.scaller.premium.telecom.DialerAccount
 import com.scaller.premium.telecom.DialerActions
 import com.scaller.premium.telecom.OutgoingDispatchGuard
 import com.scaller.premium.telecom.SocialActions
+import com.scaller.premium.telecom.SocialCountryResolver
 import com.scaller.premium.telecom.SocialApp
 import com.scaller.premium.telecom.normalizeOutgoingNumber
 import com.scaller.premium.ui.*
@@ -203,6 +204,9 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     var socialTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var socialNumber by rememberSaveable { mutableStateOf("") }
     var socialError by rememberSaveable { mutableStateOf<String?>(null) }
+    var socialCountry by rememberSaveable { mutableStateOf<String?>(null) }
+    var socialCountrySearch by rememberSaveable { mutableStateOf("") }
+    var socialCountryPickerOpen by rememberSaveable { mutableStateOf(false) }
     val audioCapabilities = remember(refresh) { AudioCapabilities.read(context) }
     val callState by CallController.state.collectAsStateWithLifecycle()
 
@@ -360,11 +364,23 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     }
     fun openSocial(app: SocialApp, number: String) {
         invalidateOutgoingRequest()
-        if (SocialActions.needsCountryCode(number)) {
+        // Verify the recipient with country metadata before launching external apps.
+        // In India this converts 8085808586 or 08085808586 to +918085808586.
+        val simCountry = SocialCountryResolver.deviceRegion(context)
+        val resolved = runCatching { SocialCountryResolver.resolve(number, simCountry) }
+        resolved.onSuccess { international ->
+            SocialActions.openAutoChat(context, app, international)
+                .onFailure { message(it.message ?: "This chat could not be opened.") }
+        }.onFailure { failure ->
+            // Never silently assign a random country to a foreign/ambiguous number.
+            // The user only sees this picker when automatic validation cannot succeed.
             socialTarget = app.name
             socialNumber = number
-            socialError = null
-        } else SocialActions.openChat(context, app, number).onFailure { message(it.message ?: "This chat could not be opened.") }
+            socialCountry = simCountry ?: SocialCountryResolver.defaultCountrySuggestion()
+            socialCountrySearch = ""
+            socialCountryPickerOpen = false
+            socialError = failure.message
+        }
     }
     fun editPhoto(contact: ContactEntry) {
         invalidateOutgoingRequest()
@@ -1022,25 +1038,68 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
     val selectedSocial = SocialApp.entries.firstOrNull { it.name == socialTarget }
     if (selectedSocial != null) AlertDialog(
         onDismissRequest = { socialTarget = null },
-        title = { Text("Include country code") },
+        title = { Text("Choose the number's country") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Enter the full international number to open ${selectedSocial.title}. Your saved contact stays unchanged.")
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "S Caller could not safely identify this number's country. " +
+                    "Choose it once to open ${selectedSocial.title}; no need to type +91 manually.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
                 OutlinedTextField(
                     value = socialNumber, onValueChange = { socialNumber = it; socialError = null },
-                    label = { Text("Phone number") }, placeholder = { Text("+1 555 123 0001") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true,
+                    label = { Text("Phone number") }, placeholder = { Text("8085808586") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
                     isError = socialError != null,
                 )
-                socialError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
-                if (selectedSocial == SocialApp.TELEGRAM) Text("Telegram lookup depends on the person's privacy settings.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(
+                    onClick = { socialCountryPickerOpen = !socialCountryPickerOpen },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    val country = SocialCountryResolver.availableCountries()
+                        .firstOrNull { it.first == socialCountry }?.second
+                    Text(country?.let { "Country: $it ▾" } ?: "Select a country ▾")
+                }
+                if (socialCountryPickerOpen) {
+                    OutlinedTextField(
+                        value = socialCountrySearch,
+                        onValueChange = { socialCountrySearch = it },
+                        label = { Text("Search country or +code") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    LazyColumn(Modifier.heightIn(max = 210.dp)) {
+                        val matches = SocialCountryResolver.availableCountries(socialCountrySearch)
+                        items(matches, key = { it.first }) { (code, label) ->
+                            TextButton(
+                                onClick = {
+                                    socialCountry = code
+                                    socialCountryPickerOpen = false
+                                    socialError = null
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(label) }
+                        }
+                    }
+                }
+                socialError?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                if (selectedSocial == SocialApp.TELEGRAM) Text(
+                    "Telegram phone lookup depends on the other person's privacy settings.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         },
-        confirmButton = { TextButton(enabled = socialNumber.isNotBlank(), onClick = {
-            SocialActions.openChat(context, selectedSocial, socialNumber)
-                .onSuccess { socialTarget = null }
-                .onFailure { socialError = it.message ?: "Check the number and try again." }
-        }) { Text("Open ${selectedSocial.title}") } },
+        confirmButton = {
+            TextButton(enabled = socialNumber.isNotBlank() && socialCountry != null, onClick = {
+                SocialActions.openAutoChat(context, selectedSocial, socialNumber, socialCountry)
+                    .onSuccess { socialTarget = null }
+                    .onFailure { socialError = it.message ?: "Check the number and country, then try again." }
+            }) { Text("Open ${selectedSocial.title}") }
+        },
         dismissButton = { TextButton(onClick = { socialTarget = null }) { Text("Cancel") } },
     )
 
