@@ -1,7 +1,6 @@
 package com.scaller.premium
 
 import android.Manifest
-import android.app.role.RoleManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -236,24 +235,21 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         refresh++
         if (it.resultCode == android.app.Activity.RESULT_OK) message("Caller ID screening access enabled.")
     }
-    val screeningManager = remember { if (Build.VERSION.SDK_INT >= 29)
-        context.getSystemService(RoleManager::class.java) else null }
-    val screeningActive = remember(refresh) {
-        if (Build.VERSION.SDK_INT >= 29)
-            runCatching { screeningManager?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true }.getOrDefault(false)
-        else false
-    }
+    val screeningActive = remember(refresh) { CallScreeningRoleAccess.isGranted(context) }
     fun requestScreeningRole() {
-        if (Build.VERSION.SDK_INT < 29 || screeningManager == null ||
-            !runCatching { screeningManager.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) }.getOrDefault(false)) {
+        if (!CallScreeningRoleAccess.isAvailable(context)) {
             message("Call screening role is not available on this phone."); return
         }
         if (screeningActive) {
             message("S Caller is already your call screening app."); return
         }
-        runCatching {
-            screeningRoleRequest.launch(screeningManager.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING))
-        }.onFailure { message("Open your phone's default app settings to set S Caller as caller ID app.") }
+        val intent = CallScreeningRoleAccess.requestIntent(context)
+        if (intent == null) {
+            message("Open your phone's default app settings to set S Caller as caller ID app.")
+            return
+        }
+        runCatching { screeningRoleRequest.launch(intent) }
+            .onFailure { message("Call screening settings could not be opened.") }
     }
     fun refreshAccess() {
         access = DeviceAccess.read(context)
