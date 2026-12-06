@@ -61,6 +61,8 @@ fun SettingsScreen(
     onSmsSim: () -> Unit = {},
     onDataSim: () -> Unit = {},
     onManageTones: () -> Unit = {},
+    screeningRoleGranted: Boolean = false,
+    onRequestScreeningRole: () -> Unit = {},
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
@@ -92,6 +94,63 @@ fun SettingsScreen(
                     }
                 }
                 Text("Unknown or unsaved numbers still appear, so you can identify the caller.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        SectionLabel("FULL-SCREEN CALLER POSTERS")
+        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("3D-style Caller Poster", style = MaterialTheme.typography.titleMedium)
+                Text("In Contacts, open a person and choose a unique poster photo. Regular contact photos still work.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ToggleSetting(Symbol.CONTACTS,
+                    "Depth effect", "Soft background blur and subtle parallax motion; no photo upload.",
+                    settings.callerPosterDepthEnabled,
+                    { preferences.callerPosterDepthEnabled = it })
+                Text("Photo focus", style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("top" to "Top", "center" to "Center", "bottom" to "Bottom").forEach { (value,label) ->
+                        FilterChip(selected = settings.callerPosterFocus == value,
+                            onClick = { preferences.callerPosterFocus = value }, label = { Text(label) },
+                            modifier = Modifier.weight(1f).heightIn(min = 46.dp))
+                    }
+                }
+                Text("Depth strength", style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("subtle" to "Soft", "balanced" to "Balanced", "strong" to "Strong").forEach { (value,label) ->
+                        FilterChip(selected = settings.callerPosterStrength == value,
+                            onClick = { preferences.callerPosterStrength = value }, label = { Text(label) },
+                            modifier = Modifier.weight(1f).heightIn(min = 46.dp))
+                    }
+                }
+                Text("This is a visual layered depth effect, not AI subject-cutout segmentation.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        SectionLabel("SMART SPAM & SCAM WARNINGS")
+        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("Privacy-first incoming call warnings", style = MaterialTheme.typography.titleMedium)
+                ToggleSetting(Symbol.SHIELD,
+                    "Show suspected spam warnings",
+                    "Show your own reports, available carrier verification and suspicious caller labels.",
+                    settings.spamAlertsEnabled, { preferences.spamAlertsEnabled = it })
+                SettingRow(Symbol.SHIELD,
+                    "Caller ID / screening access",
+                    if (screeningRoleGranted) "Enabled: Android may screen incoming calls with S Caller."
+                    else "Optional Android role. The app never automatically blocks a call.",
+                    screeningRoleGranted, onRequestScreeningRole)
+                Text("Report a number from Recent Calls > Call history > ⋮ > Mark/report spam or scam. " +
+                    "Choose Loan, Telemarketing or Suspected Scam. Reports stay on this phone.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Beta: no online reputation database or trained AI model is connected yet. " +
+                    "Unknown callers are NOT automatically labeled scams. Never trust a warning as proof.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
