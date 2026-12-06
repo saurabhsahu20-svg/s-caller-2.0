@@ -1,0 +1,34 @@
+name: Export Android zipalign and apksigner tools
+on:
+  push:
+    branches:
+      - tools/export-android-signers-20261206
+    paths:
+      - .github/workflows/export-android-signers.yml
+permissions:
+  contents: read
+jobs:
+  package-signing-tools:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Package installed official Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          BT="$(find "$SDK/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          echo "Android build tools: $BT"
+          test -f "$BT/apksigner"
+          test -f "$BT/zipalign"
+          test -f "$BT/lib/apksigner.jar"
+          mkdir -p /tmp/android-tooling/lib
+          cp "$BT/apksigner" /tmp/android-tooling/
+          cp "$BT/zipalign" /tmp/android-tooling/
+          cp "$BT/lib/apksigner.jar" /tmp/android-tooling/lib/
+          chmod +x /tmp/android-tooling/apksigner /tmp/android-tooling/zipalign
+          sha256sum /tmp/android-tooling/apksigner /tmp/android-tooling/zipalign /tmp/android-tooling/lib/apksigner.jar > /tmp/android-tooling/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-signing-build-tools
+          path: /tmp/android-tooling/
+          retention-days: 1
