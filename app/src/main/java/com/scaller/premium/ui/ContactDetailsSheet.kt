@@ -44,6 +44,9 @@ fun ContactDetailsSheet(
     onDismiss: () -> Unit,
     busy: Boolean = false,
     errorMessage: String? = null,
+    onChoosePoster: () -> Unit = {},
+    onClearPoster: () -> Unit = {},
+    hasCustomPoster: Boolean = false,
 ) {
     val title = contact.name.ifBlank { contact.number.ifBlank { "Saved contact" } }
     val shownNumbers = remember(contact, numbers) {
@@ -106,6 +109,23 @@ fun ContactDetailsSheet(
                 if (shownNumbers.isEmpty()) Text("No phone number is saved for this contact.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 HorizontalDivider(Modifier.padding(vertical = 2.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Full-screen caller poster", style = MaterialTheme.typography.titleMedium)
+                        Text(if (hasCustomPoster) "Your custom poster is selected for this contact."
+                            else "Use this contact's photo by default, or choose a unique full-screen poster.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FilledTonalButton(onClick = onChoosePoster, enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("choose-caller-poster")) {
+                            Text(if (hasCustomPoster) "Change caller poster" else "Choose caller poster photo")
+                        }
+                        if (hasCustomPoster) TextButton(onClick = onClearPoster, enabled = !busy,
+                            modifier = Modifier.testTag("clear-caller-poster")) {
+                            Text("Remove custom poster · use contact photo")
+                        }
+                    }
+                }
                 OutlinedButton(onClick = onEdit, enabled = !busy,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("contact-details-edit")) {
                     Text("Edit contact")
