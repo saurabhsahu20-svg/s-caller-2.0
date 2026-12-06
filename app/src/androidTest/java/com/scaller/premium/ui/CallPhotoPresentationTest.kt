@@ -51,7 +51,8 @@ class CallPhotoPresentationTest {
     private val photo = mutableStateOf<ImageBitmap?>(portrait())
     private val events = mutableListOf<String>()
 
-    private fun show(appearance: String = "emerald", compact: Boolean = false, fontScale: Float = 1f) {
+    private fun show(appearance: String = "emerald", compact: Boolean = false, fontScale: Float = 1f,
+        nameSize: String = "default") {
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
@@ -65,6 +66,7 @@ class CallPhotoPresentationTest {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CallPresentation(state, current, photo.value, keypadOpen = false, hadCall = true,
                             snackbar = remember { SnackbarHostState() }, actions = actions(),
+                            callerNameSize = nameSize,
                             modifier = if (compact) Modifier.size(320.dp, 540.dp) else Modifier.fillMaxSize())
                     }
                 }
@@ -87,6 +89,37 @@ class CallPhotoPresentationTest {
                 savedContactName = "Mira Rao")
         }
         compose.onNodeWithText("Saved contact").assertIsDisplayed()
+    }
+
+    @Test fun phoneIdentityAutoFitsToOneLine_evenWithLargeFontAndCompactWidth() {
+        val number = "+919876543210"
+        photo.value = null
+        call.value = call.value.copy(displayName = number, number = number,
+            savedContactName = null, state = CallStatus.RINGING)
+        show(compact = true, fontScale = 1.65f, nameSize = "large")
+        assertOneLineWithoutOverflow("call-caller-name")
+
+        compose.runOnIdle { call.value = call.value.copy(state = CallStatus.DIALING) }
+        assertOneLineWithoutOverflow("call-caller-name")
+
+        // A saved contact can have a large name, but the phone-number subtitle
+        // must still fit on just one line in both call directions.
+        compose.runOnIdle {
+            call.value = call.value.copy(displayName = "Saved Contact",
+                savedContactName = "Saved Contact")
+        }
+        assertOneLineWithoutOverflow("call-caller-number")
+    }
+
+    private fun assertOneLineWithoutOverflow(tag: String) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag(tag).assertExists()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
+                assertTrue("Text layout must be available for $tag", action(layouts))
+            }
+        assertEquals("$tag must remain one line", 1, layouts.single().lineCount)
+        assertTrue("$tag must fit completely without losing any digit",
+            !layouts.single().hasVisualOverflow)
     }
 
     @Test fun incomingPhotoCoversScene_andSliderStillAnswersTheExactCaller() {
