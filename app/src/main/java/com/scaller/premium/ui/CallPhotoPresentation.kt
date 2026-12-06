@@ -6,6 +6,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -24,7 +26,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scaller.premium.telecom.AudioOutputType
@@ -312,6 +316,14 @@ internal fun CallPresentation(
     }
 }
 
+/** Numbers (including unknown callers) are kept on exactly one visual line. */
+internal fun shouldRenderCallerNumberSingleLine(label: String, rawNumber: String): Boolean {
+    if (label.isBlank()) return false
+    if (rawNumber.isNotBlank() && label == rawNumber) return true
+    return label.count(Char::isDigit) >= 6 &&
+        label.all { it.isDigit() || it.isWhitespace() || it in "+-()." }
+}
+
 @Composable
 private fun CallerIdentity(call: CallInfo, onPhoto: Boolean, compact: Boolean, showNumberWithName: Boolean, callerNameSize: String) {
     val colors = MaterialTheme.colorScheme
@@ -325,20 +337,53 @@ private fun CallerIdentity(call: CallInfo, onPhoto: Boolean, compact: Boolean, s
             .testTag("call-identity-panel"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(call.displayName.ifBlank { call.number.ifBlank { "Unknown caller" } },
-            modifier = Modifier.testTag("call-caller-name"),
-            style = MaterialTheme.typography.headlineLarge.copy(
-                fontSize = when (callerNameSize) {
-                    "small" -> if (compact) 31.sp else 38.sp
-                    "large" -> if (compact) 46.sp else 62.sp
-                    else -> if (compact) 39.sp else 50.sp
-                },
-                lineHeight = when (callerNameSize) {
-                    "small" -> if (compact) 38.sp else 45.sp
-                    "large" -> if (compact) 54.sp else 70.sp
-                    else -> if (compact) 47.sp else 59.sp
-                }),
-            color = colors.onSurface, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        val identityLabel = call.displayName.ifBlank { call.number.ifBlank { "Unknown caller" } }
+            .replace('\\n', ' ').replace('\\r', ' ')
+        val preferredSize = when (callerNameSize) {
+            "small" -> if (compact) 31.sp else 38.sp
+            "large" -> if (compact) 46.sp else 62.sp
+            else -> if (compact) 39.sp else 50.sp
+        }
+        val preferredLineHeight = when (callerNameSize) {
+            "small" -> if (compact) 38.sp else 45.sp
+            "large" -> if (compact) 54.sp else 70.sp
+            else -> if (compact) 47.sp else 59.sp
+        }
+        val isNumberIdentity = shouldRenderCallerNumberSingleLine(identityLabel, call.number)
+        if (isNumberIdentity) {
+            // An unrecognised incoming/outgoing number can be 13+ characters.
+            // The old fixed 50/62sp Text wrapped the final digit onto line two.
+            // Use the proven auto-fit behavior of the dialpad for *all* call states.
+            BasicText(
+                text = identityLabel,
+                modifier = Modifier.fillMaxWidth().testTag("call-caller-name"),
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    color = colors.onSurface,
+                    fontSize = preferredSize,
+                    lineHeight = TextUnit.Unspecified,
+                    letterSpacing = 0.sp,
+                    textAlign = TextAlign.Center,
+                    textDirection = TextDirection.Ltr,
+                ),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = 9.sp,
+                    maxFontSize = preferredSize,
+                    stepSize = 1.sp,
+                ),
+            )
+        } else {
+            Text(identityLabel,
+                modifier = Modifier.fillMaxWidth().testTag("call-caller-name"),
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    fontSize = preferredSize,
+                    lineHeight = preferredLineHeight,
+                ),
+                color = colors.onSurface, textAlign = TextAlign.Center,
+                maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
         // Only report actual sources; do not assert a Truecaller-style database match.
         if (call.state == CallStatus.RINGING && !call.isConference) {
             val label = when (call.callerVerification) {
@@ -360,7 +405,25 @@ private fun CallerIdentity(call: CallInfo, onPhoto: Boolean, compact: Boolean, s
         if (call.number.isNotBlank() && call.number != call.displayName &&
             (showNumberWithName || call.savedContactName.isNullOrBlank())) {
             Spacer(Modifier.height(8.dp))
-            Text(call.number, style = MaterialTheme.typography.titleLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+            BasicText(
+                text = call.number.replace('\\n', ' ').replace('\\r', ' '),
+                modifier = Modifier.fillMaxWidth().testTag("call-caller-number"),
+                style = MaterialTheme.typography.titleLarge.copy(
+                    color = colors.onSurfaceVariant,
+                    lineHeight = TextUnit.Unspecified,
+                    letterSpacing = 0.sp,
+                    textAlign = TextAlign.Center,
+                    textDirection = TextDirection.Ltr,
+                ),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = 9.sp,
+                    maxFontSize = 24.sp,
+                    stepSize = 1.sp,
+                ),
+            )
         }
         Spacer(Modifier.height(12.dp))
         Text(callDescription(call), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
