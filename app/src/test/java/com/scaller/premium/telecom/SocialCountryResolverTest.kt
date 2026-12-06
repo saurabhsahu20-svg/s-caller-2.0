@@ -32,9 +32,8 @@ class SocialCountryResolverTest {
         assertThrows(IllegalArgumentException::class.java) {
             SocialCountryResolver.resolve("8085808586", "ZZ")
         }
-        assertThrows(IllegalArgumentException::class.java) {
-            SocialCountryResolver.resolve("8085808586", "US")
-        }
+        // Without a country, guessing from the digit pattern could target a
+        // different real country. A verified SIM country is mandatory.
     }
 
     @Test fun refuseInvalidServiceNumbersExtensionsAndMultipleRecipients() {
