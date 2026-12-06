@@ -25,6 +25,8 @@ jobs:
           cp "$BT/apksigner" /tmp/android-tooling/
           cp "$BT/zipalign" /tmp/android-tooling/
           cp "$BT/lib/apksigner.jar" /tmp/android-tooling/lib/
+          mkdir -p /tmp/android-tooling/lib64
+          cp "$BT/lib64/libc++.so" /tmp/android-tooling/lib64/
           chmod +x /tmp/android-tooling/apksigner /tmp/android-tooling/zipalign
           sha256sum /tmp/android-tooling/apksigner /tmp/android-tooling/zipalign /tmp/android-tooling/lib/apksigner.jar > /tmp/android-tooling/SHA256SUMS
       - uses: actions/upload-artifact@v4
