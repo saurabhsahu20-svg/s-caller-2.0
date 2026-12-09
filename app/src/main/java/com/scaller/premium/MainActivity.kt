@@ -966,6 +966,19 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
             hasCustomPoster = remember(current, numbers, posterRevision) {
                 numbers.any { posterStore.get(it.number) != null }
             },
+            posterOptions = remember(current, numbers, posterRevision) {
+                val chosenNumbers = (listOf(current.number) + numbers.map { it.number })
+                    .filter(String::isNotBlank).distinct()
+                chosenNumbers.map(posterStore::options).firstOrNull { it != CallerPosterOptions() }
+                    ?: CallerPosterOptions()
+            },
+            onPosterOptions = { chosen ->
+                val allNumbers = (numbers.map { it.number } + current.number)
+                    .filter(String::isNotBlank).distinct()
+                if (posterStore.setOptions(allNumbers, chosen)) {
+                    posterRevision++
+                } else message("Could not save poster settings for this contact.")
+            },
             onChoosePoster = {
                 val allNumbers = (numbers.map { it.number } + current.number).filter(String::isNotBlank).distinct()
                 pendingPosterNumbers = allNumbers
