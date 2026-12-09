@@ -52,7 +52,7 @@ class CallPhotoPresentationTest {
     private val events = mutableListOf<String>()
 
     private fun show(appearance: String = "emerald", compact: Boolean = false, fontScale: Float = 1f,
-        nameSize: String = "default") {
+        nameSize: String = "default", showCallerId: Boolean = true) {
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
@@ -66,7 +66,7 @@ class CallPhotoPresentationTest {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CallPresentation(state, current, photo.value, keypadOpen = false, hadCall = true,
                             snackbar = remember { SnackbarHostState() }, actions = actions(),
-                            callerNameSize = nameSize,
+                            callerNameSize = nameSize, showCallerIdentification = showCallerId,
                             modifier = if (compact) Modifier.size(320.dp, 540.dp) else Modifier.fillMaxSize())
                     }
                 }
@@ -89,6 +89,26 @@ class CallPhotoPresentationTest {
                 savedContactName = "Mira Rao")
         }
         compose.onNodeWithText("Saved contact").assertIsDisplayed()
+    }
+
+    @Test fun savedIdentityAndNetworkVerificationAreBothVisibleOnIncomingPhoto() {
+        call.value = call.value.copy(
+            savedContactName = "Mira Rao", callerVerification = CallerVerification.PASSED,
+        )
+        show()
+        compose.onNodeWithTag("caller-identification-badge").assertIsDisplayed()
+        compose.onNodeWithText("Saved contact").assertIsDisplayed()
+        compose.onNodeWithText("Network verified number").assertIsDisplayed()
+    }
+
+    @Test fun callerIdentificationCanBeHiddenWithoutHidingPhoneNumberOrAnswerSlider() {
+        call.value = call.value.copy(
+            savedContactName = "Mira Rao", callerVerification = CallerVerification.FAILED,
+        )
+        show(showCallerId = false)
+        compose.onNodeWithTag("caller-identification-badge").assertDoesNotExist()
+        compose.onNodeWithText("+15551230007").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Slide right to answer").assertIsDisplayed()
     }
 
     @Test fun phoneIdentityAutoFitsToOneLine_evenWithLargeFontAndCompactWidth() {

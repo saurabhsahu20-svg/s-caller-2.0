@@ -101,6 +101,7 @@ internal fun CallPresentation(
     posterDepthEnabled: Boolean = false,
     posterFocus: String = "top",
     posterStrength: String = "balanced",
+    showCallerIdentification: Boolean = true,
     spamAssessment: SpamAssessment? = null,
 ) {
     // Incoming-call presentation is independent of the selected outgoing style.
@@ -271,13 +272,13 @@ internal fun CallPresentation(
                             if (immersive) {
                                 // Keep caller identity above the central portrait/gradient area.
                                 Spacer(Modifier.height(12.dp))
-                                CallerIdentity(primary, onPhoto = hasPhoto, compact = compactWindow, showNumberWithName = showNumberWithName, callerNameSize = callerNameSize)
+                                CallerIdentity(primary, onPhoto = hasPhoto, compact = compactWindow, showNumberWithName = showNumberWithName, callerNameSize = callerNameSize, showCallerIdentification = showCallerIdentification)
                                 Spacer(Modifier.height(photoSpace))
                             } else {
                                 Spacer(Modifier.height(if (compact) 16.dp else 24.dp))
                                 CallerPortrait(primary, compact)
                                 Spacer(Modifier.height(if (compact) 16.dp else 24.dp))
-                                CallerIdentity(primary, onPhoto = false, compact = compactWindow, showNumberWithName = showNumberWithName, callerNameSize = callerNameSize)
+                                CallerIdentity(primary, onPhoto = false, compact = compactWindow, showNumberWithName = showNumberWithName, callerNameSize = callerNameSize, showCallerIdentification = showCallerIdentification)
                             }
                             if (primary.isConference && primary.participants.isNotEmpty()) {
                                 Text("${primary.participants.size} participants", style = MaterialTheme.typography.bodyMedium,
@@ -363,7 +364,7 @@ internal fun shouldRenderCallerNumberSingleLine(label: String, rawNumber: String
 }
 
 @Composable
-private fun CallerIdentity(call: CallInfo, onPhoto: Boolean, compact: Boolean, showNumberWithName: Boolean, callerNameSize: String) {
+private fun CallerIdentity(call: CallInfo, onPhoto: Boolean, compact: Boolean, showNumberWithName: Boolean, callerNameSize: String, showCallerIdentification: Boolean) {
     val colors = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxWidth()
@@ -422,23 +423,30 @@ private fun CallerIdentity(call: CallInfo, onPhoto: Boolean, compact: Boolean, s
                 color = colors.onSurface, textAlign = TextAlign.Center,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
-        // Only report actual sources; do not assert a Truecaller-style database match.
-        if (call.state == CallStatus.RINGING && !call.isConference) {
-            val label = when (call.callerVerification) {
-                CallerVerification.PASSED -> "Network verified number"
-                CallerVerification.FAILED -> "Caller number verification failed"
-                CallerVerification.NOT_VERIFIED ->
-                    if (!call.savedContactName.isNullOrBlank()) "Saved contact" else "Unknown or unverified number"
-            }
-            val badgeColor = when (call.callerVerification) {
-                CallerVerification.PASSED -> Color(0xFF4DE3A2)
-                CallerVerification.FAILED -> Color(0xFFFF9BA9)
-                CallerVerification.NOT_VERIFIED -> colors.onSurfaceVariant
-            }
+        // Saved contact identity and Telecom number verification are different
+        // pieces of evidence. Display both without presenting either as a scam score.
+        if (showCallerIdentification && call.state == CallStatus.RINGING && !call.isConference) {
             Spacer(Modifier.height(5.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium,
-                color = badgeColor, textAlign = TextAlign.Center,
-                modifier = Modifier.testTag("caller-identification-badge"))
+            Column(
+                Modifier.fillMaxWidth().testTag("caller-identification-badge"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                callerIdentificationBadges(call).forEach { badge ->
+                    Text(
+                        badge.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = when {
+                            badge.warning -> Color(0xFFFF9BA9)
+                            badge.positive -> Color(0xFF4DE3A2)
+                            else -> colors.onSurfaceVariant
+                        },
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
         if (call.number.isNotBlank() && call.number != call.displayName &&
             (showNumberWithName || call.savedContactName.isNullOrBlank())) {

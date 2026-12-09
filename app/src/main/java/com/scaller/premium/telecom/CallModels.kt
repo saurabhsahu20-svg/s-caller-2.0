@@ -44,6 +44,8 @@ data class CallInfo(
     val answerUnavailableReason: String? = null,
     val swappableCallIds: List<String> = emptyList(),
     val callerVerification: CallerVerification = CallerVerification.NOT_VERIFIED,
+    /** Android Telecom supplied a caller name; this is not a verified directory match. */
+    val networkCallerName: Boolean = false,
 )
 
 data class CallUiState(

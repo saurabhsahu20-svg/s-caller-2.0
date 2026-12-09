@@ -26,6 +26,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import com.scaller.premium.data.ContactEntry
+import com.scaller.premium.data.CallerPosterOptions
 import com.scaller.premium.data.ContactNumberDeleteRequest
 
 /** Read-only presentation. Edit/delete callbacks belong to the activity's guarded flow. */
@@ -47,6 +48,8 @@ fun ContactDetailsSheet(
     onChoosePoster: () -> Unit = {},
     onClearPoster: () -> Unit = {},
     hasCustomPoster: Boolean = false,
+    posterOptions: CallerPosterOptions = CallerPosterOptions(),
+    onPosterOptions: (CallerPosterOptions) -> Unit = {},
 ) {
     val title = contact.name.ifBlank { contact.number.ifBlank { "Saved contact" } }
     val shownNumbers = remember(contact, numbers) {
@@ -124,6 +127,56 @@ fun ContactDetailsSheet(
                             modifier = Modifier.testTag("clear-caller-poster")) {
                             Text("Remove custom poster · use contact photo")
                         }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text("Depth effect for this contact", style = MaterialTheme.typography.labelLarge)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            listOf(null to "Default", true to "On", false to "Off").forEach { (value, label) ->
+                                FilterChip(
+                                    selected = posterOptions.depthEnabled == value,
+                                    onClick = { onPosterOptions(posterOptions.copy(depthEnabled = value)) },
+                                    enabled = !busy,
+                                    label = { Text(label) },
+                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                                        .testTag("poster-depth:${value ?: "default"}")
+                                )
+                            }
+                        }
+                        Text("Photo focus", style = MaterialTheme.typography.labelLarge)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            listOf("top" to "Top", "center" to "Center", "bottom" to "Bottom")
+                                .forEach { (value, label) ->
+                                    FilterChip(
+                                        selected = posterOptions.focus == value,
+                                        onClick = { onPosterOptions(posterOptions.copy(focus = value)) },
+                                        enabled = !busy,
+                                        label = { Text(label) },
+                                        modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                                            .testTag("poster-focus:$value")
+                                    )
+                                }
+                        }
+                        Text("Depth strength", style = MaterialTheme.typography.labelLarge)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            listOf("subtle" to "Soft", "balanced" to "Medium", "strong" to "Strong")
+                                .forEach { (value, label) ->
+                                    FilterChip(
+                                        selected = posterOptions.strength == value,
+                                        onClick = { onPosterOptions(posterOptions.copy(strength = value)) },
+                                        enabled = !busy,
+                                        label = { Text(label) },
+                                        modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                                            .testTag("poster-strength:$value")
+                                    )
+                                }
+                        }
+                        TextButton(onClick = { onPosterOptions(CallerPosterOptions()) }, enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().testTag("poster-use-global-settings")) {
+                            Text("Use global poster settings")
+                        }
+                        Text("Changes affect this contact only. Default follows Settings → Full-Screen Caller Posters.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+
                     }
                 }
                 OutlinedButton(onClick = onEdit, enabled = !busy,
