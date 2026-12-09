@@ -39,10 +39,10 @@ jobs:
       - name: Name and verify installable APK
         run: |
           mkdir -p delivery
-          cp app/build/outputs/apk/debug/app-debug.apk delivery/S-Caller-Premium-2.10.7-preview.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose delivery/S-Caller-Premium-2.10.7-preview.apk
+          cp app/build/outputs/apk/debug/app-debug.apk delivery/S-Caller-Premium-2.10.8-preview.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose delivery/S-Caller-Premium-2.10.8-preview.apk
           cd delivery
-          sha256sum S-Caller-Premium-2.10.7-preview.apk > SHA256SUMS.txt
+          sha256sum S-Caller-Premium-2.10.8-preview.apk > SHA256SUMS.txt
       - name: Downloadable preview APK
         uses: actions/upload-artifact@v4
         with:
@@ -166,7 +166,7 @@ jobs:
           PY
       - name: Install preview and run feature tests
         run: |
-          "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 install -r delivery/S-Caller-Premium-2.10.7-preview.apk
+          "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 install -r delivery/S-Caller-Premium-2.10.8-preview.apk
           "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 install -r test-apk/app-debug-androidTest.apk
           python3 scripts/run_instrumentation.py --adb "$ANDROID_HOME/platform-tools/adb" --output qa-results
       - name: Exercise real Telecom callbacks
