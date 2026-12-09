@@ -74,7 +74,7 @@ class CallActivity : ComponentActivity() {
                     settings.showNumberWithName, settings.callerNameSize,
                     settings.outgoingCallStyle, settings.callerPosterDepthEnabled,
                     settings.callerPosterFocus, settings.callerPosterStrength,
-                    settings.spamAlertsEnabled)
+                    settings.spamAlertsEnabled, settings.showCallerIdentification)
             }
         }
         lifecycleScope.launch {
@@ -163,7 +163,7 @@ class CallActivity : ComponentActivity() {
 private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeypad: Boolean, keypadHand: String,
     showNumberWithName: Boolean, callerNameSize: String, outgoingCallStyle: String,
     posterDepthEnabled: Boolean, posterFocus: String, posterStrength: String,
-    spamAlertsEnabled: Boolean) {
+    spamAlertsEnabled: Boolean, showCallerIdentification: Boolean) {
     val state by CallController.state.collectAsStateWithLifecycle()
     val protection by CallTouchProtection.state.collectAsStateWithLifecycle()
     var preferredId by rememberSaveable { mutableStateOf(requestedId) }
@@ -179,6 +179,9 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
     val posterStore = remember { CallerPosterStore(activity) }
     val customPoster = remember(primary?.id, primary?.number) {
         primary?.takeUnless { it.isConference }?.number?.let(posterStore::get)
+    }
+    val contactPosterOptions = remember(primary?.id, primary?.number) {
+        posterStore.options(primary?.number.orEmpty())
     }
     val photo = rememberCallPhoto(primary?.id,
         primary?.takeUnless { it.isConference }?.let { customPoster ?: it.photoUri })
@@ -246,9 +249,10 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
         showNumberWithName = showNumberWithName,
         callerNameSize = callerNameSize,
         outgoingCallStyle = outgoingCallStyle,
-        posterDepthEnabled = posterDepthEnabled,
-        posterFocus = posterFocus,
-        posterStrength = posterStrength,
+        posterDepthEnabled = contactPosterOptions.depthEnabled ?: posterDepthEnabled,
+        posterFocus = contactPosterOptions.focus ?: posterFocus,
+        posterStrength = contactPosterOptions.strength ?: posterStrength,
+        showCallerIdentification = showCallerIdentification,
         spamAssessment = spamAssessment,
         keypadOpen = keypad,
         hadCall = hadCall,
