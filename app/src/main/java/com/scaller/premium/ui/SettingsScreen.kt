@@ -97,11 +97,29 @@ fun SettingsScreen(
             }
         }
 
+        SectionLabel("CALLER IDENTIFICATION")
+        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                ToggleSetting(
+                    Symbol.SHIELD,
+                    "Show caller identification",
+                    "Display saved contact identity and available network number verification as separate labels.",
+                    settings.showCallerIdentification,
+                    { preferences.showCallerIdentification = it },
+                )
+                Text("This checks your own saved Contacts and Android Telecom details. " +
+                    "A network-verified number does not prove who is speaking, and unknown does not mean spam.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
         SectionLabel("FULL-SCREEN CALLER POSTERS")
         Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("3D-style Caller Poster", style = MaterialTheme.typography.titleMedium)
-                Text("In Contacts, open a person and choose a unique poster photo. Regular contact photos still work.",
+                Text("In Contacts, open a person to choose a poster and separate depth, focus and strength settings for that contact. Regular contact photos still work.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 ToggleSetting(Symbol.CONTACTS,
