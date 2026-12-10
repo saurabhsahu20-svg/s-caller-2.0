@@ -148,7 +148,7 @@ internal fun CartoonCallerPoster(call: CallInfo, modifier: Modifier = Modifier) 
             listOf(Color(0xFF00A5FF).copy(alpha = .38f), Color.Transparent),
             radius = 980f
         )))
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().fillMaxHeight(.74f).align(Alignment.BottomCenter)
                 .testTag("cartoon-character")) {
                 if (currentImage != null) {
