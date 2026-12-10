@@ -19,9 +19,10 @@ class SpeedDialPreferences(context: Context) {
         require(slot in SPEED_DIAL_SLOTS) { "Choose a speed dial key from 2 to 9." }
         // Validate before editing: a rejected replacement preserves the old entry.
         val encoded = entry?.let(::encodeSpeedDialEntry)
-        preferences.edit().apply {
+        val edit = preferences.edit().apply {
             if (encoded == null) remove("$SPEED_DIAL_KEY_PREFIX$slot")
             else putString("$SPEED_DIAL_KEY_PREFIX$slot", encoded)
-        }.apply()
+        }
+        check(edit.commit()) { "Speed dial could not be written." }
     }
 }

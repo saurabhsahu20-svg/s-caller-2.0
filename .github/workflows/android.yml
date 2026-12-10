@@ -39,10 +39,10 @@ jobs:
       - name: Name and verify installable APK
         run: |
           mkdir -p delivery
-          cp app/build/outputs/apk/debug/app-debug.apk delivery/S-Caller-Premium-2.10.12-preview.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose delivery/S-Caller-Premium-2.10.12-preview.apk
+          cp app/build/outputs/apk/debug/app-debug.apk delivery/S-Caller-Premium-2.10.13-preview.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose delivery/S-Caller-Premium-2.10.13-preview.apk
           cd delivery
-          sha256sum S-Caller-Premium-2.10.12-preview.apk > SHA256SUMS.txt
+          sha256sum S-Caller-Premium-2.10.13-preview.apk > SHA256SUMS.txt
       - name: Downloadable preview APK
         uses: actions/upload-artifact@v4
         with:
@@ -187,7 +187,7 @@ jobs:
             "${adb[@]}" shell run-as "$pkg" mkdir -p files
             "${adb[@]}" shell run-as "$pkg" touch files/upgrade-verification
           fi
-          "${adb[@]}" install -r delivery/S-Caller-Premium-2.10.12-preview.apk
+          "${adb[@]}" install -r delivery/S-Caller-Premium-2.10.13-preview.apk
           if [[ -f test-apk/upgrade-from.apk ]]; then
             "${adb[@]}" shell run-as "$pkg" ls files/upgrade-verification
             "${adb[@]}" shell run-as "$pkg" rm files/upgrade-verification

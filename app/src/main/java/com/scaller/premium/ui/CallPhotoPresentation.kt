@@ -107,6 +107,8 @@ internal fun CallPresentation(
 ) {
     // Incoming-call presentation is independent of the selected outgoing style.
     val cartoonFallback = primary != null && !primary.isConference && photo == null && cartoonFallbackEnabled
+    val namedIncomingPoster = cartoonFallback && primary?.state == CallStatus.RINGING &&
+        callerPortraitStyle(callerGivenName(primary)) != CallerPortraitStyle.CLASSIC
     val blueGlass = primary != null && !cartoonFallback &&
         primary.state != CallStatus.RINGING && outgoingCallStyle == "glass"
     val hasPhoto = primary != null && !primary.isConference && photo != null && !blueGlass
@@ -250,30 +252,36 @@ internal fun CallPresentation(
                         }
                         Column(
                             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                                .padding(horizontal = if (compactWindow) 20.dp else 28.dp, vertical = 20.dp)
+                                .padding(horizontal = if (compactWindow) 20.dp else 28.dp, vertical = if (namedIncomingPoster) 8.dp else 20.dp)
                                 .testTag("call-details-scroll"),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("S CALLER", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f))
-                                if (onTouchLock != null && primary.state != CallStatus.RINGING) {
-                                    IconButton(onClick = onTouchLock, modifier = Modifier.testTag("call-touch-lock")) {
-                                        SIcon(Symbol.LOCK, description = "Lock call controls")
+                            if (namedIncomingPoster) {
+                                Text("S Caller", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                                Spacer(Modifier.height(4.dp))
+                                Text("Incoming call", style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                            } else {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("S CALLER", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f))
+                                    if (onTouchLock != null && primary.state != CallStatus.RINGING) {
+                                        IconButton(onClick = onTouchLock, modifier = Modifier.testTag("call-touch-lock")) {
+                                            SIcon(Symbol.LOCK, description = "Lock call controls")
+                                        }
                                     }
-                                }
-                                if (!primary.accountLabel.isNullOrBlank()) {
-                                    Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(12.dp)) {
-                                        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            SIcon(Symbol.SIM, Modifier.size(15.dp), colors.onSurfaceVariant)
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(primary.accountLabel.orEmpty(), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                    if (!primary.accountLabel.isNullOrBlank()) {
+                                        Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(12.dp)) {
+                                            Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                SIcon(Symbol.SIM, Modifier.size(15.dp), colors.onSurfaceVariant)
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(primary.accountLabel.orEmpty(), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                            }
                                         }
                                     }
                                 }
+                                Spacer(Modifier.height(if (compact || compactWindow) 18.dp else 30.dp))
+                                StatusBadge(primary)
                             }
-                            Spacer(Modifier.height(if (compact || compactWindow) 18.dp else 30.dp))
-                            StatusBadge(primary)
                             if (primary.state == CallStatus.RINGING && spamAssessment?.showWarning == true) {
                                 Spacer(Modifier.height(10.dp))
                                 SpamWarningCard(spamAssessment)
@@ -287,7 +295,10 @@ internal fun CallPresentation(
                             if (immersive) {
                                 // Keep caller identity above the central portrait/gradient area.
                                 Spacer(Modifier.height(12.dp))
-                                CallerIdentity(primary, onPhoto = hasPhoto || cartoonFallback, compact = compactWindow, showNumberWithName = showNumberWithName, callerNameSize = callerNameSize, showCallerIdentification = showCallerIdentification)
+                                CallerIdentity(primary, onPhoto = hasPhoto || cartoonFallback, compact = compactWindow, showNumberWithName = showNumberWithName, callerNameSize = callerNameSize, showCallerIdentification = showCallerIdentification, shadePanel = !namedIncomingPoster)
+                                if (namedIncomingPoster && !primary.accountLabel.isNullOrBlank()) {
+                                    Text(primary.accountLabel.orEmpty(), style = MaterialTheme.typography.labelSmall, color = Color.White)
+                                }
                                 Spacer(Modifier.height(photoSpace))
                             } else {
                                 Spacer(Modifier.height(if (compact) 16.dp else 24.dp))
@@ -379,12 +390,12 @@ internal fun shouldRenderCallerNumberSingleLine(label: String, rawNumber: String
 }
 
 @Composable
-private fun CallerIdentity(call: CallInfo, onPhoto: Boolean, compact: Boolean, showNumberWithName: Boolean, callerNameSize: String, showCallerIdentification: Boolean) {
+private fun CallerIdentity(call: CallInfo, onPhoto: Boolean, compact: Boolean, showNumberWithName: Boolean, callerNameSize: String, showCallerIdentification: Boolean, shadePanel: Boolean = true) {
     val colors = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxWidth()
             // Soft text-only shading, maintaining legibility over even bright white photos.
-            .background(if (onPhoto) Brush.verticalGradient(
+            .background(if (onPhoto && shadePanel) Brush.verticalGradient(
                 listOf(Color.Black.copy(alpha = .70f), Color.Black.copy(alpha = .60f))
             ) else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)), RoundedCornerShape(20.dp))
             .padding(horizontal = if (onPhoto) 8.dp else 0.dp, vertical = if (onPhoto) 8.dp else 0.dp)

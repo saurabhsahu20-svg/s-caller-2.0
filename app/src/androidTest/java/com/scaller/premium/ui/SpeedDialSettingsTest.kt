@@ -3,6 +3,9 @@ package com.scaller.premium.ui
 import android.os.SystemClock
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -74,6 +77,34 @@ class SpeedDialSettingsTest {
         compose.onNodeWithTag("speed-dial-number").performScrollTo().performTextReplacement("+91 (00) 1234-5678")
         compose.onNodeWithTag("speed-dial-save").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(listOf(7 to SpeedDialEntry("Home", "+910012345678")), saved) }
+    }
+
+    @Test fun failedSaveKeepsBothFieldsAndDoneRetriesTheExactDraft() {
+        val name = "अनन्या Sahu"
+        val number = "+919876543210"
+        var attempts = 0
+        val stored = mutableListOf<SpeedDialEntry?>()
+        compose.setContent {
+            SCallerTheme("emerald") {
+                SpeedDialSettingsSheet(emptyMap(), emptyList(), false, {}, { _, entry ->
+                    attempts++
+                    if (attempts == 1) throw java.io.IOException("test storage failure")
+                    stored += entry
+                }, {}, initialSlot = 2)
+            }
+        }
+        val nameField = compose.onNodeWithTag("speed-dial-name")
+        val phoneField = compose.onNodeWithTag("speed-dial-number")
+        nameField.performTextInput(name)
+        nameField.performImeAction()
+        phoneField.performTextInput(number)
+        compose.onNodeWithTag("speed-dial-save").performScrollTo().performClick()
+        compose.onNodeWithText("Could not save this speed dial. Please try again.").assertExists()
+        nameField.assertTextContains(name)
+        phoneField.assertTextContains(number)
+        phoneField.performScrollTo().performClick().performImeAction()
+        compose.runOnIdle { assertEquals(listOf(SpeedDialEntry(name, number)), stored) }
+        compose.onNodeWithTag("speed-dial-slot-2").assertExists()
     }
 
     private fun clickAfterSheetSettles(tag: String) {
