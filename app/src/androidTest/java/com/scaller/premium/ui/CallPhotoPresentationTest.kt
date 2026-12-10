@@ -52,7 +52,8 @@ class CallPhotoPresentationTest {
     private val events = mutableListOf<String>()
 
     private fun show(appearance: String = "emerald", compact: Boolean = false, fontScale: Float = 1f,
-        nameSize: String = "default", showCallerId: Boolean = true) {
+        nameSize: String = "default", showCallerId: Boolean = true,
+        cartoonFallback: Boolean = true) {
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
@@ -67,6 +68,7 @@ class CallPhotoPresentationTest {
                         CallPresentation(state, current, photo.value, keypadOpen = false, hadCall = true,
                             snackbar = remember { SnackbarHostState() }, actions = actions(),
                             callerNameSize = nameSize, showCallerIdentification = showCallerId,
+                            cartoonFallbackEnabled = cartoonFallback,
                             modifier = if (compact) Modifier.size(320.dp, 540.dp) else Modifier.fillMaxSize())
                     }
                 }
@@ -265,13 +267,14 @@ class CallPhotoPresentationTest {
         compose.waitForIdle()
     }
 
-    @Test fun missingPhotoUsesInitials_andConferenceNeverBorrowsAPersonPhoto() {
+    @Test fun missingPhotoUses3dCartoonLetter_andConferenceNeverBorrowsAPersonPhoto() {
         photo.value = null
         call.value = call.value.copy(state = CallStatus.DIALING)
         show()
         compose.onNodeWithTag("call-full-screen-photo").assertDoesNotExist()
-        compose.onNodeWithTag("call-fallback-portrait").assertIsDisplayed()
-        compose.onNodeWithText("MR").assertIsDisplayed()
+        compose.onNodeWithTag("call-cartoon-fallback").assertExists()
+        compose.onNodeWithContentDescription("Cartoon caller wearing a T-shirt with letter M").assertExists()
+        compose.onNodeWithTag("call-fallback-portrait").assertDoesNotExist()
         capturePreview(compose.onNodeWithTag("call-scene"), "feature-call-photo-fallback.png")
         compose.runOnIdle {
             photo.value = portrait()
@@ -285,6 +288,27 @@ class CallPhotoPresentationTest {
         compose.onNodeWithText("2 participants").assertIsDisplayed()
         compose.onNodeWithContentDescription("End conference").assertIsDisplayed().assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(listOf("end:conference"), events) }
+    }
+
+    @Test fun unknownCallerWithoutPhotoShowsQuestionMark_butExistingPhotosRemainUntouched() {
+        photo.value = null
+        call.value = call.value.copy(displayName = "+919876543210", number = "+919876543210",
+            savedContactName = null, state = CallStatus.RINGING)
+        show()
+        compose.onNodeWithTag("call-cartoon-fallback").assertExists()
+        compose.onNodeWithContentDescription("Cartoon caller wearing a T-shirt with letter ?").assertExists()
+        compose.onNodeWithContentDescription("Slide right to answer").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithContentDescription("Slide left to decline").assertIsDisplayed().assertIsEnabled()
+    }
+
+    @Test fun fallbackCanBeDisabledToRestoreOriginalInitialsWithoutAffectingControls() {
+        photo.value = null
+        call.value = call.value.copy(displayName = "Mira Rao", savedContactName = "Mira Rao",
+            state = CallStatus.RINGING)
+        show(cartoonFallback = false)
+        compose.onNodeWithTag("call-cartoon-fallback").assertDoesNotExist()
+        compose.onNodeWithTag("call-fallback-portrait").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Slide right to answer").assertIsDisplayed().assertIsEnabled()
     }
 
     private fun assertPhotoCoversScene() {
