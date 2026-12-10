@@ -74,7 +74,8 @@ class CallActivity : ComponentActivity() {
                     settings.showNumberWithName, settings.callerNameSize,
                     settings.outgoingCallStyle, settings.callerPosterDepthEnabled,
                     settings.callerPosterFocus, settings.callerPosterStrength,
-                    settings.spamAlertsEnabled, settings.showCallerIdentification)
+                    settings.spamAlertsEnabled, settings.showCallerIdentification,
+                    settings.cartoonFallbackEnabled)
             }
         }
         lifecycleScope.launch {
@@ -163,7 +164,8 @@ class CallActivity : ComponentActivity() {
 private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeypad: Boolean, keypadHand: String,
     showNumberWithName: Boolean, callerNameSize: String, outgoingCallStyle: String,
     posterDepthEnabled: Boolean, posterFocus: String, posterStrength: String,
-    spamAlertsEnabled: Boolean, showCallerIdentification: Boolean) {
+    spamAlertsEnabled: Boolean, showCallerIdentification: Boolean,
+    cartoonFallbackEnabled: Boolean) {
     val state by CallController.state.collectAsStateWithLifecycle()
     val protection by CallTouchProtection.state.collectAsStateWithLifecycle()
     var preferredId by rememberSaveable { mutableStateOf(requestedId) }
@@ -253,6 +255,7 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
         posterFocus = contactPosterOptions.focus ?: posterFocus,
         posterStrength = contactPosterOptions.strength ?: posterStrength,
         showCallerIdentification = showCallerIdentification,
+        cartoonFallbackEnabled = cartoonFallbackEnabled,
         spamAssessment = spamAssessment,
         keypadOpen = keypad,
         hadCall = hadCall,
