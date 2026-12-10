@@ -39,4 +39,22 @@ class CallerShirtInitialTest {
         assertEquals("J", callerShirtInitial(info("Jatin", savedName = "Jatin")))
         assertEquals("P", callerShirtInitial(info("Priya", savedName = "Priya")))
     }
+
+    @Test fun namedStylesUseTheGivenNameInEitherScript() {
+        for (name in listOf("Ananya Sahu", "Dr. Priya", "अनन्या", "श्रीमती प्रिया")) {
+            assertEquals(CallerPortraitStyle.LAVENDER, callerPortraitStyle(callerGivenName(info(name, savedName = name))))
+        }
+        for (name in listOf("KABIR", "कबीर", "Saurabh Sahu", "सौरभ")) {
+            assertEquals(CallerPortraitStyle.BEANIE, callerPortraitStyle(callerGivenName(info(name, savedName = name))))
+        }
+        assertEquals("P", callerShirtInitial(info("Dr. Priya", savedName = "Dr. Priya")))
+    }
+
+    @Test fun ambiguousOrUnidentifiedCallersKeepTheClassicPortrait() {
+        for (name in listOf("Kiran", "किरण", "Noor", "Office Ananya", "Unknown caller", "+919876543210")) {
+            assertEquals(CallerPortraitStyle.CLASSIC, callerPortraitStyle(callerGivenName(info(name, savedName = name))))
+        }
+        assertEquals(CallerPortraitStyle.CLASSIC, callerPortraitStyle(callerGivenName(info("Ananya"))))
+        assertEquals(CallerPortraitStyle.LAVENDER, callerPortraitStyle(callerGivenName(info("Ananya").copy(networkCallerName = true))))
+    }
 }

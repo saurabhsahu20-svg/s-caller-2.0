@@ -45,7 +45,7 @@ import kotlinx.coroutines.withContext
  * are mapped to their roman counterpart for the requested A-Z shirt design.
  */
 internal fun callerShirtInitial(call: CallInfo): String {
-    val label = call.savedContactName?.takeIf(String::isNotBlank)
+    val label = callerGivenName(call) ?: call.savedContactName?.takeIf(String::isNotBlank)
         ?: call.displayName.takeIf { name ->
             name.isNotBlank() &&
                 name != call.number &&
@@ -88,21 +88,19 @@ internal fun callerShirtInitial(call: CallInfo): String {
 private class MascotRequest(val callId: String, val initial: String)
 private data class MascotLoad(val request: MascotRequest, val image: ImageBitmap?)
 
-/** 
- * No remote fetches or photo permissions. The single optional artist-created
- * 3D figure is packaged as assets/caller_fallback_3d.webp in the user APK.
- * The source build always has an inline, light-weight vector fallback.
- */
 @Composable
 internal fun CartoonCallerPoster(call: CallInfo, modifier: Modifier = Modifier) {
     val context = LocalContext.current.applicationContext
     val initial = callerShirtInitial(call)
-    val request = remember(call.id, initial) { MascotRequest(call.id, initial) }
+    val style = remember(call.savedContactName, call.displayName, call.networkCallerName) {
+        callerPortraitStyle(callerGivenName(call))
+    }
+    val request = remember(call.id, initial, style) { MascotRequest(call.id, initial) }
     val loaded by produceState<MascotLoad?>(initialValue = null, request) {
         value = null
         val image = withContext(Dispatchers.IO) {
             try {
-                context.assets.open("caller_fallback_3d.webp").use { stream ->
+                context.assets.open(style.asset).use { stream ->
                     BitmapFactory.decodeStream(stream)
                 }?.let { base ->
                     currentCoroutineContext().ensureActive()
@@ -110,14 +108,15 @@ internal fun CartoonCallerPoster(call: CallInfo, modifier: Modifier = Modifier) 
                         val printed = base.copy(Bitmap.Config.ARGB_8888, true)
                         val canvas = AndroidCanvas(printed)
                         val letters = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.SUBPIXEL_TEXT_FLAG).apply {
-                            color = AndroidColor.rgb(250, 253, 255)
+                            color = AndroidColor.rgb(255, 244, 219)
                             textAlign = AndroidPaint.Align.CENTER
-                            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
-                            textSize = base.width * .255f
+                            typeface = Typeface.create(if (style == CallerPortraitStyle.CLASSIC) "sans-serif-black" else "serif", Typeface.BOLD)
+                            textSize = base.width * (if (style == CallerPortraitStyle.CLASSIC) .255f else .40f)
                             setShadowLayer(base.width * .019f, 0f, base.height * .006f, AndroidColor.rgb(2, 16, 82))
                         }
                         // The blank T-shirt's chest is centered at 71% of the original artwork.
-                        val baseline = base.height * .71f + letters.textSize * .32f
+                        val centerY = if (style == CallerPortraitStyle.CLASSIC) .71f else .675f
+                        val baseline = base.height * centerY - (letters.ascent() + letters.descent()) / 2f
                         canvas.drawText(initial, base.width * .50f, baseline, letters)
                         printed.asImageBitmap()
                     } finally {
@@ -149,17 +148,17 @@ internal fun CartoonCallerPoster(call: CallInfo, modifier: Modifier = Modifier) 
             radius = 980f
         )))
         Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxWidth().fillMaxHeight(.74f).align(Alignment.BottomCenter)
+            BoxWithConstraints(Modifier.fillMaxWidth().fillMaxHeight(if (style == CallerPortraitStyle.CLASSIC) .74f else 1f).align(Alignment.BottomCenter)
                 .testTag("cartoon-character")) {
                 if (currentImage != null) {
                     Image(
                         bitmap = currentImage,
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize().testTag("cartoon-image"),
-                        contentScale = ContentScale.Fit
+                        contentScale = if (style != CallerPortraitStyle.CLASSIC && maxHeight > maxWidth) ContentScale.Crop else ContentScale.Fit
                     )
                 } else {
-                    LightweightCartoon(initial, Modifier.fillMaxSize().testTag("cartoon-vector"))
+                    LightweightCartoon(initial, style, Modifier.fillMaxSize().testTag("cartoon-vector"))
                 }
             }
         }
@@ -173,7 +172,7 @@ internal fun CartoonCallerPoster(call: CallInfo, modifier: Modifier = Modifier) 
 }
 
 @Composable
-private fun LightweightCartoon(initial: String, modifier: Modifier = Modifier) {
+private fun LightweightCartoon(initial: String, style: CallerPortraitStyle, modifier: Modifier = Modifier) {
     // Works even when the optional HD picture has not yet been packed.
     Canvas(modifier) {
         val w = size.width
@@ -181,7 +180,8 @@ private fun LightweightCartoon(initial: String, modifier: Modifier = Modifier) {
         drawCircle(Color(0xFF2FA9FF).copy(alpha = .23f), radius = w * .40f,
             center = Offset(w * .5f, h * .45f))
         drawRoundRect(
-            brush = Brush.verticalGradient(listOf(Color(0xFF1867F5), Color(0xFF071D8F))),
+            brush = Brush.verticalGradient(if (style == CallerPortraitStyle.LAVENDER)
+                listOf(Color(0xFFBC92DC), Color(0xFF744DA2)) else listOf(Color(0xFF1867F5), Color(0xFF071D8F))),
             topLeft = Offset(w * .16f, h * .63f), size = Size(w * .68f, h * .43f),
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * .18f)
         )
@@ -191,17 +191,20 @@ private fun LightweightCartoon(initial: String, modifier: Modifier = Modifier) {
         )
         drawOval(Color(0xFF151829), topLeft = Offset(w * .24f, h * .14f),
             size = Size(w * .52f, h * .26f))
-        // Beanie and headphone bands.
-        drawOval(Color(0xFFFAFAFF), topLeft = Offset(w * .26f, h * .12f),
-            size = Size(w * .48f, h * .16f))
-        drawArc(Color(0xFF101C35), startAngle = 194f, sweepAngle = 150f, useCenter = false,
-            topLeft = Offset(w * .18f, h * .09f), size = Size(w * .64f, h * .42f),
-            style = Stroke(width = w * .035f))
-        for (side in listOf(.23f, .77f)) {
-            drawCircle(Color(0xFF0B183E), radius = w * .11f,
-                center = Offset(w * side, h * .40f))
-            drawCircle(Color(0xFF237BFF), radius = w * .077f,
-                center = Offset(w * side, h * .40f), style = Stroke(width = w * .016f))
+        if (style == CallerPortraitStyle.LAVENDER) {
+            drawOval(Color(0xFF47302A), topLeft = Offset(w * .18f, h * .29f), size = Size(w * .16f, h * .38f))
+        } else {
+            drawOval(Color(0xFFFAFAFF), topLeft = Offset(w * .26f, h * .12f),
+                size = Size(w * .48f, h * .16f))
+            drawArc(Color(0xFF101C35), startAngle = 194f, sweepAngle = 150f, useCenter = false,
+                topLeft = Offset(w * .18f, h * .09f), size = Size(w * .64f, h * .42f),
+                style = Stroke(width = w * .035f))
+            for (side in listOf(.23f, .77f)) {
+                drawCircle(Color(0xFF0B183E), radius = w * .11f,
+                    center = Offset(w * side, h * .40f))
+                drawCircle(Color(0xFF237BFF), radius = w * .077f,
+                    center = Offset(w * side, h * .40f), style = Stroke(width = w * .016f))
+            }
         }
         for (x in listOf(.42f, .58f)) {
             drawCircle(Color.White, w * .051f, Offset(w * x, h * .43f))
