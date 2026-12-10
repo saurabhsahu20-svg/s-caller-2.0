@@ -13,6 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -84,6 +87,7 @@ fun RecentCard(
     onTelegram: () -> Unit,
 ) {
     val missed = call.type == CallLog.Calls.MISSED_TYPE
+    val typeColor = historyTypeColor(call.type)
     val title = call.name.ifBlank { call.number.ifBlank { "Private number" } }
     val type = when (call.type) {
         CallLog.Calls.INCOMING_TYPE -> "Incoming"
@@ -97,16 +101,16 @@ fun RecentCard(
         label = title, onCall = onCall, onMessage = onMessage,
         enabled = call.number.isNotBlank(), swipeEnabled = swipeEnabled,
     ) {
-        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.fillMaxWidth().background(typeColor.copy(alpha = .085f).compositeOver(MaterialTheme.colorScheme.surface))) {
             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 ContactAvatar(title, size = 50.dp)
                 Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, color = if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, fontSize = 17.sp), color = typeColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (call.number.isNotBlank() && call.number != title) Text(call.number, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        SIcon(if (missed) Symbol.MISSED else if (call.type == CallLog.Calls.OUTGOING_TYPE) Symbol.OUTGOING else Symbol.INCOMING, Modifier.size(13.dp), if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        SIcon(if (missed) Symbol.MISSED else if (call.type == CallLog.Calls.OUTGOING_TYPE) Symbol.OUTGOING else Symbol.INCOMING, Modifier.size(21.dp), typeColor)
                         Spacer(Modifier.width(5.dp))
-                        Text("$type · ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(call.timestamp))}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("$type · ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(call.timestamp))}", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = typeColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

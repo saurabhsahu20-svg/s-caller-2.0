@@ -26,6 +26,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import com.scaller.premium.data.ContactEntry
+import com.scaller.premium.data.CallerPosterOptions
+import com.scaller.premium.data.ContactNumberDeleteRequest
 
 /** Read-only presentation. Edit/delete callbacks belong to the activity's guarded flow. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -37,9 +39,17 @@ fun ContactDetailsSheet(
     onMessage: (String) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onMerge: () -> Unit = {},
+    onAddNumber: () -> Unit = {},
+    onRemoveNumber: (ContactEntry) -> Unit = {},
     onDismiss: () -> Unit,
     busy: Boolean = false,
     errorMessage: String? = null,
+    onChoosePoster: () -> Unit = {},
+    onClearPoster: () -> Unit = {},
+    hasCustomPoster: Boolean = false,
+    posterOptions: CallerPosterOptions = CallerPosterOptions(),
+    onPosterOptions: (CallerPosterOptions) -> Unit = {},
 ) {
     val title = contact.name.ifBlank { contact.number.ifBlank { "Saved contact" } }
     val shownNumbers = remember(contact, numbers) {
@@ -86,22 +96,108 @@ fun ContactDetailsSheet(
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(entry.number, style = MaterialTheme.typography.titleLarge)
                             ContactNumberActions(entry.number, busy, onCall, onMessage)
+                            // Remove exactly one Phone Data row, never the aggregate contact.
+                            if (shownNumbers.size > 1 && entry.phoneDataId > 0) {
+                                OutlinedButton(onClick = { onRemoveNumber(entry) }, enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                        .testTag("contact-details-remove-number:${entry.phoneDataId}"),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.error)) {
+                                    Text("Remove this number only")
+                                }
+                            }
                         }
                     }
                 }
                 if (shownNumbers.isEmpty()) Text("No phone number is saved for this contact.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 HorizontalDivider(Modifier.padding(vertical = 2.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Full-screen caller poster", style = MaterialTheme.typography.titleMedium)
+                        Text(if (hasCustomPoster) "Your custom poster is selected for this contact."
+                            else "Use this contact's photo by default, or choose a unique full-screen poster.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FilledTonalButton(onClick = onChoosePoster, enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("choose-caller-poster")) {
+                            Text(if (hasCustomPoster) "Change caller poster" else "Choose caller poster photo")
+                        }
+                        if (hasCustomPoster) TextButton(onClick = onClearPoster, enabled = !busy,
+                            modifier = Modifier.testTag("clear-caller-poster")) {
+                            Text("Remove custom poster · use contact photo")
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text("Depth effect for this contact", style = MaterialTheme.typography.labelLarge)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            listOf(null to "Default", true to "On", false to "Off").forEach { (value, label) ->
+                                FilterChip(
+                                    selected = posterOptions.depthEnabled == value,
+                                    onClick = { onPosterOptions(posterOptions.copy(depthEnabled = value)) },
+                                    enabled = !busy,
+                                    label = { Text(label) },
+                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                                        .testTag("poster-depth:${value ?: "default"}")
+                                )
+                            }
+                        }
+                        Text("Photo focus", style = MaterialTheme.typography.labelLarge)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            listOf("top" to "Top", "center" to "Center", "bottom" to "Bottom")
+                                .forEach { (value, label) ->
+                                    FilterChip(
+                                        selected = posterOptions.focus == value,
+                                        onClick = { onPosterOptions(posterOptions.copy(focus = value)) },
+                                        enabled = !busy,
+                                        label = { Text(label) },
+                                        modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                                            .testTag("poster-focus:$value")
+                                    )
+                                }
+                        }
+                        Text("Depth strength", style = MaterialTheme.typography.labelLarge)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            listOf("subtle" to "Soft", "balanced" to "Medium", "strong" to "Strong")
+                                .forEach { (value, label) ->
+                                    FilterChip(
+                                        selected = posterOptions.strength == value,
+                                        onClick = { onPosterOptions(posterOptions.copy(strength = value)) },
+                                        enabled = !busy,
+                                        label = { Text(label) },
+                                        modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                                            .testTag("poster-strength:$value")
+                                    )
+                                }
+                        }
+                        TextButton(onClick = { onPosterOptions(CallerPosterOptions()) }, enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().testTag("poster-use-global-settings")) {
+                            Text("Use global poster settings")
+                        }
+                        Text("Changes affect this contact only. Default follows Settings → Full-Screen Caller Posters.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                    }
+                }
                 OutlinedButton(onClick = onEdit, enabled = !busy,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("contact-details-edit")) {
                     Text("Edit contact")
+                }
+                FilledTonalButton(onClick = onAddNumber, enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("contact-details-add-number")) {
+                    Text("Add another number to this contact")
+                }
+                OutlinedButton(onClick = onMerge, enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("contact-details-merge")) {
+                    Text("Merge with another contact")
                 }
                 OutlinedButton(onClick = onDelete, enabled = !busy,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("contact-details-delete")) {
                     SIcon(Symbol.DELETE, Modifier.size(18.dp), color = if (busy) MaterialTheme.colorScheme.onSurface.copy(alpha = .38f) else MaterialTheme.colorScheme.error)
                     Spacer(Modifier.width(8.dp))
-                    Text("Delete contact")
+                    Text(if (shownNumbers.size > 1) "Delete entire contact (all ${shownNumbers.size} numbers)"
+                        else "Delete contact")
                 }
                 if (busy) Row(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -172,6 +268,47 @@ private fun ContactDetailsSystemBars() {
             if (previousNavigation != null) controller?.isAppearanceLightNavigationBars = previousNavigation
         }
     }
+}
+
+/** Confirmation must never be mistaken for deletion of all numbers in this contact. */
+@Composable
+fun ContactNumberDeleteConfirmationDialog(
+    request: ContactNumberDeleteRequest,
+    busy: Boolean,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    AlertDialog(
+        modifier = Modifier.testTag("contact-number-delete-confirmation"),
+        onDismissRequest = { if (!busy) onCancel() },
+        properties = DialogProperties(dismissOnBackPress = !busy, dismissOnClickOutside = !busy),
+        icon = { SIcon(Symbol.DELETE, color = MaterialTheme.colorScheme.error) },
+        title = { Text("Remove only this number?") },
+        text = {
+            Column(Modifier.heightIn(max = 330.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(request.contactName, style = MaterialTheme.typography.titleMedium)
+                Text(request.number, color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.titleLarge)
+                Text("The contact and these other numbers will stay:")
+                request.remainingNumbers.forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }
+                if (request.syncedAccount) Text("This change may sync to your other devices.")
+                Text("This action does not delete the contact or its call history.")
+                if (busy) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text("Removing only the selected number…")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = !busy,
+                modifier = Modifier.testTag("contact-number-delete-confirm")) { Text("Remove number") }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel, enabled = !busy,
+                modifier = Modifier.testTag("contact-number-delete-cancel")) { Text("Keep number") }
+        },
+    )
 }
 
 /** Shows the activity's current deletion preview; confirmation itself changes no data. */

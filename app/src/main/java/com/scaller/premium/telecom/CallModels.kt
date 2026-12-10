@@ -1,5 +1,8 @@
 package com.scaller.premium.telecom
 
+/** Network phone-number authenticity, when Android Telecom provides this signal. */
+enum class CallerVerification { PASSED, FAILED, NOT_VERIFIED }
+
 enum class CallStatus {
     RINGING, DIALING, CONNECTING, ACTIVE, HOLDING, DISCONNECTING, DISCONNECTED, OTHER
 }
@@ -40,6 +43,9 @@ data class CallInfo(
     val answerRequiresHold: Boolean = false,
     val answerUnavailableReason: String? = null,
     val swappableCallIds: List<String> = emptyList(),
+    val callerVerification: CallerVerification = CallerVerification.NOT_VERIFIED,
+    /** Android Telecom supplied a caller name; this is not a verified directory match. */
+    val networkCallerName: Boolean = false,
 )
 
 data class CallUiState(

@@ -61,6 +61,8 @@ fun SettingsScreen(
     onSmsSim: () -> Unit = {},
     onDataSim: () -> Unit = {},
     onManageTones: () -> Unit = {},
+    screeningRoleGranted: Boolean = false,
+    onRequestScreeningRole: () -> Unit = {},
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
@@ -75,8 +77,154 @@ fun SettingsScreen(
         CallingSimSettingsCard(settings.callingSim, accounts, phoneStatePermission, onChooseCallingSim, onPhoneStatePermission)
         NetworkSimSettingsCard(networkSimDefaults, onSmsSim, onDataSim, onPhoneStatePermission)
 
+        SectionLabel("INCOMING CALL DISPLAY")
+        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Caller name and number", style = MaterialTheme.typography.titleMedium)
+                Text("A saved contact photo fills the incoming call screen. Choose which details appear above it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                listOf(true to "Name + number", false to "Name only").forEach { (value, label) ->
+                    Row(Modifier.fillMaxWidth().selectable(
+                        selected = settings.showNumberWithName == value,
+                        role = Role.RadioButton,
+                        onClick = { preferences.showNumberWithName = value },
+                    ).heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = settings.showNumberWithName == value, onClick = null)
+                        Spacer(Modifier.width(10.dp))
+                        Text(label, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                Text("Unknown or unsaved numbers still appear, so you can identify the caller.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        SectionLabel("CALLER IDENTIFICATION")
+        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                ToggleSetting(
+                    Symbol.SHIELD,
+                    "Show caller identification",
+                    "Display saved contact identity and available network number verification as separate labels.",
+                    settings.showCallerIdentification,
+                    { preferences.showCallerIdentification = it },
+                )
+                Text("This checks your own saved Contacts and Android Telecom details. " +
+                    "A network-verified number does not prove who is speaking, and unknown does not mean spam.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        SectionLabel("FULL-SCREEN CALLER POSTERS")
+        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("3D-style Caller Poster", style = MaterialTheme.typography.titleMedium)
+                ToggleSetting(
+                    Symbol.CONTACTS,
+                    "3D cartoon when photo is missing",
+                    "Show the blue headphone cartoon. The T-shirt uses A-Z from the saved caller name, or ? for unknown/private numbers. Real photos always take priority.",
+                    settings.cartoonFallbackEnabled,
+                    { preferences.cartoonFallbackEnabled = it },
+                )
+                Text("In Contacts, open a person to choose a poster and separate depth, focus and strength settings for that contact. Regular contact photos still work.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ToggleSetting(Symbol.CONTACTS,
+                    "Depth effect", "Soft background blur and subtle parallax motion; no photo upload.",
+                    settings.callerPosterDepthEnabled,
+                    { preferences.callerPosterDepthEnabled = it })
+                Text("Photo focus", style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("top" to "Top", "center" to "Center", "bottom" to "Bottom").forEach { (value,label) ->
+                        FilterChip(selected = settings.callerPosterFocus == value,
+                            onClick = { preferences.callerPosterFocus = value }, label = { Text(label) },
+                            modifier = Modifier.weight(1f).heightIn(min = 46.dp))
+                    }
+                }
+                Text("Depth strength", style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("subtle" to "Soft", "balanced" to "Balanced", "strong" to "Strong").forEach { (value,label) ->
+                        FilterChip(selected = settings.callerPosterStrength == value,
+                            onClick = { preferences.callerPosterStrength = value }, label = { Text(label) },
+                            modifier = Modifier.weight(1f).heightIn(min = 46.dp))
+                    }
+                }
+                Text("This is a visual layered depth effect, not AI subject-cutout segmentation.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        SectionLabel("SMART SPAM & SCAM WARNINGS")
+        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("Privacy-first incoming call warnings", style = MaterialTheme.typography.titleMedium)
+                ToggleSetting(Symbol.SHIELD,
+                    "Show suspected spam warnings",
+                    "Show your own reports, available carrier verification and suspicious caller labels.",
+                    settings.spamAlertsEnabled, { preferences.spamAlertsEnabled = it })
+                SettingRow(Symbol.SHIELD,
+                    "Caller ID / screening access",
+                    if (screeningRoleGranted) "Enabled: Android may screen incoming calls with S Caller."
+                    else "Optional Android role. The app never automatically blocks a call.",
+                    screeningRoleGranted, onRequestScreeningRole)
+                Text("Report a number from Recent Calls > Call history > ⋮ > Mark/report spam or scam. " +
+                    "Choose Loan, Telemarketing or Suspected Scam. Reports stay on this phone.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Beta: no online reputation database or trained AI model is connected yet. " +
+                    "Unknown callers are NOT automatically labeled scams. Never trust a warning as proof.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        SectionLabel("OUTGOING & ACTIVE CALL STYLE")
+        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Outgoing call screen", style = MaterialTheme.typography.titleMedium)
+                Text("Choose a design for calls you make and calls already connected. Incoming calls keep their existing layout.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                listOf(
+                    Triple("photo", "Full Photo", "Full-screen saved contact photo with compact controls. No photo uses the usual fallback."),
+                    Triple("glass", "Blue Glass", "Deep ocean-blue gradient, large name and clean lower controls. Works without a photo."),
+                ).forEach { (value, label, description) ->
+                    Row(Modifier.fillMaxWidth().selectable(
+                        selected = settings.outgoingCallStyle == value, role = Role.RadioButton,
+                        onClick = { preferences.outgoingCallStyle = value },
+                    ).heightIn(min = 60.dp).testTag("outgoing-style:$value"),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = settings.outgoingCallStyle == value, onClick = null)
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text(label, style = MaterialTheme.typography.titleSmall)
+                            Text(description, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+
+        SectionLabel("CALLER NAME SIZE")
+        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Caller name size", style = MaterialTheme.typography.titleMedium)
+                Text("Default is larger and easy to read. Small and Large are available when you prefer a different size.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("small" to "Small", "default" to "Default", "large" to "Large").forEach { (value, label) ->
+                        FilterChip(
+                            selected = settings.callerNameSize == value,
+                            onClick = { preferences.callerNameSize = value },
+                            label = { Text(label) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        )
+                    }
+                }
+            }
+        }
+
         SectionLabel("SOUNDS")
-        SettingRow(Symbol.BELL, "Ringtones & message tones", "5 ringtones · 5 message tones · Preview and choose", null, onManageTones)
+        SettingRow(Symbol.BELL, "Ringtones & message tones", "10 built-in 30-second ringtones · 5 message tones", null, onManageTones)
 
         SectionLabel("APPEARANCE")
         val appearances = listOf(

@@ -30,6 +30,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.scaller.premium.data.AppPreferences
+import com.scaller.premium.data.CallerPosterStore
+import com.scaller.premium.data.SpamReportStore
+import com.scaller.premium.data.SmartSpamEngine
 import com.scaller.premium.telecom.CallController
 import com.scaller.premium.telecom.CallNotifications
 import com.scaller.premium.telecom.CallStatus
@@ -66,7 +69,14 @@ class CallActivity : ComponentActivity() {
                 val subscription = preferences.observe { settings = preferences.snapshot() }
                 onDispose { subscription.close() }
             }
-            SCallerTheme(settings.appearance) { CallScreen(this, preferredId, initialKeypad, settings.keypadHand) }
+            SCallerTheme(settings.appearance) {
+                CallScreen(this, preferredId, initialKeypad, settings.keypadHand,
+                    settings.showNumberWithName, settings.callerNameSize,
+                    settings.outgoingCallStyle, settings.callerPosterDepthEnabled,
+                    settings.callerPosterFocus, settings.callerPosterStrength,
+                    settings.spamAlertsEnabled, settings.showCallerIdentification,
+                    settings.cartoonFallbackEnabled)
+            }
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -151,7 +161,11 @@ class CallActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeypad: Boolean, keypadHand: String) {
+private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeypad: Boolean, keypadHand: String,
+    showNumberWithName: Boolean, callerNameSize: String, outgoingCallStyle: String,
+    posterDepthEnabled: Boolean, posterFocus: String, posterStrength: String,
+    spamAlertsEnabled: Boolean, showCallerIdentification: Boolean,
+    cartoonFallbackEnabled: Boolean) {
     val state by CallController.state.collectAsStateWithLifecycle()
     val protection by CallTouchProtection.state.collectAsStateWithLifecycle()
     var preferredId by rememberSaveable { mutableStateOf(requestedId) }
@@ -162,7 +176,25 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
         state.calls.none { it.state == CallStatus.RINGING }
     val blocked = protection.nearEar || (manuallyLocked && lockAvailable)
     fun controlsBlocked(): Boolean = CallTouchProtection.state.value.nearEar || (manuallyLocked && lockAvailable)
-    val photo = rememberCallPhoto(primary?.id, primary?.takeUnless { it.isConference }?.photoUri)
+    // Per-number custom poster takes precedence; contact photo remains the fallback.
+    // All decoding is still bounded and asynchronous in rememberCallPhoto.
+    val posterStore = remember { CallerPosterStore(activity) }
+    val customPoster = remember(primary?.id, primary?.number) {
+        primary?.takeUnless { it.isConference }?.number?.let(posterStore::get)
+    }
+    val contactPosterOptions = remember(primary?.id, primary?.number) {
+        posterStore.options(primary?.number.orEmpty())
+    }
+    val photo = rememberCallPhoto(primary?.id,
+        primary?.takeUnless { it.isConference }?.let { customPoster ?: it.photoUri })
+    val reportedStore = remember { SpamReportStore(activity) }
+    val spamAssessment = remember(primary?.id, primary?.state, primary?.displayName,
+        primary?.number, primary?.savedContactName, primary?.callerVerification, spamAlertsEnabled) {
+        primary?.takeIf { it.state == CallStatus.RINGING && spamAlertsEnabled }?.let {
+            SmartSpamEngine.assess(it.displayName, !it.savedContactName.isNullOrBlank(),
+                it.callerVerification, reportedStore.label(it.number))
+        }
+    }
     val hasPhoto = primary != null && !primary.isConference && photo != null
     var keypad by rememberSaveable { mutableStateOf(initialKeypad) }
     var choosingAudio by rememberSaveable { mutableStateOf(false) }
@@ -216,6 +248,15 @@ private fun CallScreen(activity: CallActivity, requestedId: String?, initialKeyp
         state = state,
         primary = primary,
         photo = photo,
+        showNumberWithName = showNumberWithName,
+        callerNameSize = callerNameSize,
+        outgoingCallStyle = outgoingCallStyle,
+        posterDepthEnabled = contactPosterOptions.depthEnabled ?: posterDepthEnabled,
+        posterFocus = contactPosterOptions.focus ?: posterFocus,
+        posterStrength = contactPosterOptions.strength ?: posterStrength,
+        showCallerIdentification = showCallerIdentification,
+        cartoonFallbackEnabled = cartoonFallbackEnabled,
+        spamAssessment = spamAssessment,
         keypadOpen = keypad,
         hadCall = hadCall,
         snackbar = snackbar,

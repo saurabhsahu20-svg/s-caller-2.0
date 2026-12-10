@@ -65,12 +65,12 @@ class IncomingCallSliderTest {
     }
     private fun assertEvents(vararg expected: String) = compose.runOnIdle { assertEquals(expected.toList(), events) }
 
-    @Test fun rightSlideCommitsOnlyOnRelease_andSuppressesAnImmediateSecondGesture() {
+    @Test fun rightSlideAnswersBeforeRelease_andSuppressesAnImmediateSecondGesture() {
         show()
         compose.onNodeWithTag("incoming-call-slider").performTouchInput {
             down(center); moveTo(Offset(width * .95f, centerY), delayMillis = 200)
         }
-        assertEvents()
+        assertEvents("answer:first")
         compose.onNodeWithTag("incoming-call-slider").performTouchInput { up() }
         assertEvents("answer:first")
         slide(false)
@@ -91,7 +91,8 @@ class IncomingCallSliderTest {
         }
         compose.onNodeWithTag("incoming-call-slider").performTouchInput {
             down(center)
-            moveTo(Offset(width * .95f, centerY), delayMillis = 200)
+            // Reverse before the answer threshold: incomplete slides never answer.
+            moveTo(Offset(width * .61f, centerY), delayMillis = 200)
             moveTo(center, delayMillis = 200)
             up()
         }
@@ -101,7 +102,7 @@ class IncomingCallSliderTest {
     @Test fun cancelled_vertical_andOffHandleGestures_doNotAct() {
         show()
         compose.onNodeWithTag("incoming-call-slider").performTouchInput {
-            down(center); moveTo(Offset(width * .95f, centerY), delayMillis = 200); cancel()
+            down(center); moveTo(Offset(width * .61f, centerY), delayMillis = 200); cancel()
         }
         compose.onNodeWithTag("incoming-call-slider").performTouchInput {
             swipe(center, Offset(centerX + 2f, height * .05f), durationMillis = 250)
@@ -127,7 +128,7 @@ class IncomingCallSliderTest {
     @Test fun changedCallIdCancelsHeldGesture_andAFreshGestureUsesTheNewId() {
         show()
         compose.onNodeWithTag("incoming-call-slider").performTouchInput {
-            down(center); moveTo(Offset(width * .95f, centerY), delayMillis = 200)
+            down(center); moveTo(Offset(width * .61f, centerY), delayMillis = 200)
         }
         compose.runOnIdle { incoming.value = incoming.value.copy(id = "second", number = "+15551230002") }
         compose.onNodeWithTag("incoming-call-slider").performTouchInput { up() }

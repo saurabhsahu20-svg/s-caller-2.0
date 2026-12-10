@@ -75,6 +75,16 @@
             </intent-filter>
         </service>
 
+        <!-- Optional user-granted Caller ID / call screening role; never auto-block. -->
+        <service
+            android:name=".telecom.SafeCallerScreeningService"
+            android:permission="android.permission.BIND_SCREENING_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
+
         <provider
             android:name=".audio.ToneProvider"
             android:authorities="${applicationId}.tones"
