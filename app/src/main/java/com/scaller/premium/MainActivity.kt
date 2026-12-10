@@ -1121,9 +1121,12 @@ private fun DialerContent(requestedNumber: String?, requestSequence: Int, settin
         onAllowContacts = { permissionRequest.launch(arrayOf(Manifest.permission.READ_CONTACTS)) },
         onSave = { slot, entry ->
             invalidateOutgoingRequest()
-            runCatching { speedDialPreferences.set(slot, entry) }
-                .onSuccess { speedDialAssignments = speedDialPreferences.load() }
-                .onFailure { message(it.message ?: "This speed dial could not be saved.") }
+            speedDialAssignments = withContext(Dispatchers.IO) {
+                speedDialPreferences.set(slot, entry)
+                speedDialPreferences.load().also { saved ->
+                    check(saved[slot] == entry) { "Speed dial could not be verified." }
+                }
+            }
         },
         onDismiss = { speedDialVisible = false; speedDialInitialSlot = null },
         initialSlot = speedDialInitialSlot,

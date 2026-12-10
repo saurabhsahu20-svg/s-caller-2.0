@@ -1037,7 +1037,23 @@ class Harness:
             tree, _ = self.expect("speed dial field hierarchy", self.dump_ui, category="automation")
             rect = bounds(labelled_text_field(tree, label))
             self.shell("input", "tap", str((rect[0]+rect[2])//2), str((rect[1]+rect[3])//2))
-            self.shell("input", "text", value)
+            def focused_field():
+                current, _ = self.dump_ui()
+                field = labelled_text_field(current, label)
+                return field.get("focused") == "true" and field.get("text", "") == ""
+            self.expect(f"focus on empty {label} field before typing", focused_field)
+            def entered(expected):
+                current, field_xml = self.dump_ui()
+                field = labelled_text_field(current, label)
+                self.output.joinpath("speed-dial-input.xml").write_text(field_xml)
+                return field_xml if field.get("text", "") == expected else None
+            if label == "Phone number":
+                self.shell("input", "keyevent", "KEYCODE_" + value[0])
+                self.expect("first phone digit retained", lambda: entered(value[0]))
+                self.shell("input", "text", value[1:])
+            else:
+                self.shell("input", "text", value)
+            self.expect(f"complete {label} retained exactly", lambda: entered(value))
             if self.live_calls():
                 raise CheckFailure("Editing a speed dial assignment unexpectedly created a call")
         tree, xml, name, phone = self.speed_dial_editor()
@@ -1047,10 +1063,22 @@ class Harness:
         self.tap_main("Save", scroll=True)
         if self.live_calls():
             raise CheckFailure("Saving a speed dial assignment unexpectedly created a call")
+        def saved_row():
+            current, row_xml = self.dump_ui()
+            row = control(current, "Speed dial key 2")
+            return row_xml if row is not None and visible_app_text(row, SPEED_DIAL_NAME) and visible_app_text(row, SPEED_DIAL_NUMBER) else None
+        row_xml = self.expect("saved slot displays the exact name and number", saved_row)
+        self.output.joinpath("speed-dial-saved-row.xml").write_text(row_xml)
+        self.tap_main("Close speed dial")
+        self.shell("am", "force-stop", PACKAGE)
+        self.shell("am", "start", "-W", "-n", MAIN)
+        self.empty_main_keypad()
+        self.tap_main("Manage speed dial")
         self.tap_main("Speed dial key 2")
         tree, xml, name, phone = self.speed_dial_editor()
         if name.get("text") != SPEED_DIAL_NAME or phone.get("text") != SPEED_DIAL_NUMBER:
             raise CheckFailure("Speed dial key 2 did not persist the exact synthetic assignment")
+        self.passed("speed_dial_name_and_number_persist_after_process_restart")
         self.checkpoint("01d-speed-dial-assigned", xml)
         self.tap_main("Close speed dial")
         tree, xml = self.empty_main_keypad()
