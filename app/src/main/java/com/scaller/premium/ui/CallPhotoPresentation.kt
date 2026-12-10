@@ -102,17 +102,20 @@ internal fun CallPresentation(
     posterFocus: String = "top",
     posterStrength: String = "balanced",
     showCallerIdentification: Boolean = true,
+    cartoonFallbackEnabled: Boolean = true,
     spamAssessment: SpamAssessment? = null,
 ) {
     // Incoming-call presentation is independent of the selected outgoing style.
-    val blueGlass = primary != null && primary.state != CallStatus.RINGING && outgoingCallStyle == "glass"
+    val cartoonFallback = primary != null && !primary.isConference && photo == null && cartoonFallbackEnabled
+    val blueGlass = primary != null && !cartoonFallback &&
+        primary.state != CallStatus.RINGING && outgoingCallStyle == "glass"
     val hasPhoto = primary != null && !primary.isConference && photo != null && !blueGlass
-    val immersive = hasPhoto || blueGlass
-    val gradientFallback = primary?.state == CallStatus.RINGING && !hasPhoto
+    val immersive = hasPhoto || blueGlass || cartoonFallback
+    val gradientFallback = primary?.state == CallStatus.RINGING && !hasPhoto && !cartoonFallback
     val outerColors = MaterialTheme.colorScheme
     MaterialTheme(colorScheme = when {
         blueGlass -> blueGlassColors(outerColors)
-        hasPhoto || gradientFallback -> photoColors(outerColors)
+        hasPhoto || gradientFallback || cartoonFallback -> photoColors(outerColors)
         else -> outerColors
     }) {
         val colors = MaterialTheme.colorScheme
@@ -137,6 +140,18 @@ internal fun CallPresentation(
                     .28f to Color.Transparent,
                     .68f to Color.Transparent,
                     1f to Color(0xFF111136).copy(alpha = .54f),
+                )))
+            }
+            if (cartoonFallback && primary != null) {
+                // A photo-free contact or unknown caller gets one reusable 3D mascot;
+                // the shirt initial is rendered on the portrait, never over real photos.
+                CartoonCallerPoster(primary, Modifier.matchParentSize())
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = .59f),
+                    .23f to Color.Black.copy(alpha = .25f),
+                    .48f to Color.Transparent,
+                    .80f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = .61f),
                 )))
             }
             if (hasPhoto) {
@@ -164,7 +179,7 @@ internal fun CallPresentation(
                 bottomBar = {
                     if (primary != null && primary.state == CallStatus.RINGING) {
                         // Incoming decisions remain pinned while caller details scroll independently.
-                        Surface(color = if (hasPhoto) Color.Transparent else colors.background) {
+                        Surface(color = if (hasPhoto || cartoonFallback) Color.Transparent else colors.background) {
                             Column(
                                 Modifier.fillMaxWidth().navigationBarsPadding()
                                     .padding(horizontal = 24.dp, vertical = 12.dp),
@@ -272,7 +287,7 @@ internal fun CallPresentation(
                             if (immersive) {
                                 // Keep caller identity above the central portrait/gradient area.
                                 Spacer(Modifier.height(12.dp))
-                                CallerIdentity(primary, onPhoto = hasPhoto, compact = compactWindow, showNumberWithName = showNumberWithName, callerNameSize = callerNameSize, showCallerIdentification = showCallerIdentification)
+                                CallerIdentity(primary, onPhoto = hasPhoto || cartoonFallback, compact = compactWindow, showNumberWithName = showNumberWithName, callerNameSize = callerNameSize, showCallerIdentification = showCallerIdentification)
                                 Spacer(Modifier.height(photoSpace))
                             } else {
                                 Spacer(Modifier.height(if (compact) 16.dp else 24.dp))
