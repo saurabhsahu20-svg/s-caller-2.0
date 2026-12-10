@@ -351,6 +351,9 @@ def control(tree: ET.Element, label: str) -> ET.Element | None:
             continue
         target = node
         while target is not None and target.get("package") == PACKAGE:
+            # A disabled nested button must never resolve to its outer Edit card.
+            if target.get("enabled") == "false":
+                break
             if target.get("clickable") == "true" and target.get("enabled") == "true" and bounds(target):
                 # A content description identifies the icon-button unambiguously.
                 candidates.append((0 if node.get("content-desc") == label else 1, target))
@@ -374,11 +377,11 @@ def main_keypad_visible(tree: ET.Element) -> bool:
             target = parents.get(target)
     if len(selected_tabs) != 1:
         return False
-    try:
-        labelled_text_field(tree, "Phone number")
-    except CheckFailure:
+    displays = [n for n in tree.iter("node") if n.get("package") == PACKAGE
+                and n.get("content-desc") == "Phone number" and bounds(n)]
+    if len(displays) != 1 or control(tree, "Phone number") is None:
         return False
-    keys = ("1 ", "2 ABC", "3 DEF", "4 GHI", "5 JKL", "6 MNO", "7 PQRS", "8 TUV",
+    keys = ("1", "2 ABC", "3 DEF", "4 GHI", "5 JKL", "6 MNO", "7 PQRS", "8 TUV",
             "9 WXYZ", "Star", "Zero, hold for plus", "Hash")
     return all(control(tree, label) is not None for label in keys)
 
@@ -874,14 +877,18 @@ class Harness:
             "injection": "none; the virtual modem handles the app's normal outgoing request",
             "identity": "fresh cellular Telecom call plus full Call.Details number on CallActivity",
         })
-        self.tap_main("Keypad")
-        tree, _ = self.expect("fresh keypad hierarchy", self.dump_ui, category="automation")
-        if control(tree, "Clear number") is not None:
-            self.tap_main("Clear number")
-        key_labels = {"0": "Zero, hold for plus", "1": "1 ", "2": "2 ABC", "3": "3 DEF",
+        self.empty_main_keypad()
+        key_labels = {"0": "Zero, hold for plus", "1": "1", "2": "2 ABC", "3": "3 DEF",
                       "4": "4 GHI", "5": "5 JKL", "6": "6 MNO", "7": "7 PQRS", "8": "8 TUV", "9": "9 WXYZ"}
-        for digit in OUTGOING_NUMBER:
+        for index, digit in enumerate(OUTGOING_NUMBER):
             self.tap_main(key_labels[digit])
+            if index == 0:
+                def first_digit():
+                    tree, xml = self.dump_ui()
+                    card = control(tree, "Phone number")
+                    return xml if card is not None and visible_app_text(card, "1") else None
+                xml = self.expect("first 1 visible in the dialed-number display", first_digit)
+                self.output.joinpath("outgoing-first-digit.xml").write_text(xml)
         tree, xml = self.expect("fresh entered-number hierarchy", self.dump_ui, category="automation")
         if not visible_exact_number(tree, OUTGOING_NUMBER):
             raise CheckFailure("Keypad did not retain the exact synthetic number entered through its keys")
@@ -934,10 +941,29 @@ class Harness:
         # legacy console list implementation. It cannot substitute for Telecom.
         self.output.joinpath(f"{prefix}-modem-list.txt").write_text(self.emu("gsm", "list", check=False))
         self.checkpoint(live_checkpoint, xml)
+        if number == OUTGOING_NUMBER and self.call_state(number) == "ACTIVE":
+            self.check_in_call_one(number, prefix)
         self.tap("End call")
         self.expect("End call removing the exact outgoing Telecom call", lambda: self.call_state(number) == "REMOVED")
         self.expect("outgoing call screen closing", lambda: not self.is_resumed(CALL))
         self.checkpoint(ended_checkpoint)
+
+    def check_in_call_one(self, number: str, prefix: str):
+        self.wait_controls("Keypad")
+        self.tap("Keypad")
+        self.wait_controls("Close keypad", "1")
+        self.tap("1")
+        self.tap("1")
+        def displayed_digits():
+            tree, xml = self.dump_ui()
+            return xml if visible_app_text(tree, "11") else None
+        xml = self.expect("two physical taps produce exactly 11 in the in-call keypad", displayed_digits)
+        self.output.joinpath(f"{prefix}-in-call-11.xml").write_text(xml)
+        self.tap("Close keypad")
+        self.wait_controls("End call")
+        if self.call_state(number) != "ACTIVE":
+            raise CheckFailure("In-call digit entry interrupted the current call")
+        self.passed(f"{prefix}_in_call_keypad_one_tapped_twice")
 
     def empty_main_keypad(self):
         self.expect("main activity after outgoing call", lambda: self.is_resumed(MAIN))
@@ -956,8 +982,9 @@ class Harness:
         if control(tree, "Clear number") is not None:
             self.tap_main("Clear number")
         tree, xml = self.expect("complete empty keypad hierarchy", keypad_hierarchy)
-        if labelled_text_field(tree, "Phone number").get("text", "").strip() not in ("", "Enter a number"):
-            raise CheckFailure("Speed dial requires an independently verified empty keypad")
+        card = control(tree, "Phone number")
+        if card is None or not visible_app_text(card, "Enter a number") or control(tree, "Clear number") is not None:
+            raise CheckFailure("Expected an empty number display before using the keypad")
         return tree, xml
 
     def speed_dial_editor(self):
@@ -1062,6 +1089,7 @@ class Harness:
         if number != NUMBERS[0] or self.call_state(number) != "ACTIVE":
             raise CheckFailure("Touch protection requires the exact active incoming fixture", "environment")
         self.stage = "active-call-touch-protection"
+        self.check_in_call_one(number, "answered")
         tree, _ = self.wait_controls("End call", "Lock call controls")
         end_rect = bounds(control(tree, "End call"))
         end_point = (str((end_rect[0] + end_rect[2]) // 2), str((end_rect[1] + end_rect[3]) // 2))

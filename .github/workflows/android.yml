@@ -39,10 +39,10 @@ jobs:
       - name: Name and verify installable APK
         run: |
           mkdir -p delivery
-          cp app/build/outputs/apk/debug/app-debug.apk delivery/S-Caller-Premium-2.10.10-preview.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose delivery/S-Caller-Premium-2.10.10-preview.apk
+          cp app/build/outputs/apk/debug/app-debug.apk delivery/S-Caller-Premium-2.10.12-preview.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose delivery/S-Caller-Premium-2.10.12-preview.apk
           cd delivery
-          sha256sum S-Caller-Premium-2.10.10-preview.apk > SHA256SUMS.txt
+          sha256sum S-Caller-Premium-2.10.12-preview.apk > SHA256SUMS.txt
       - name: Downloadable preview APK
         uses: actions/upload-artifact@v4
         with:
@@ -50,11 +50,24 @@ jobs:
           path: delivery/
           if-no-files-found: error
           retention-days: 30
+      - name: Build previous version for in-place upgrade verification
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          previous_code=$(git show "$BASE_SHA:app/build.gradle.kts" | awk '/^[[:space:]]*versionCode =/{print $3}')
+          current_code=$(awk '/^[[:space:]]*versionCode =/{print $3}' app/build.gradle.kts)
+          if [[ "$previous_code" =~ ^[0-9]+$ ]] && (( previous_code < current_code )); then
+            git worktree add --detach "$RUNNER_TEMP/upgrade-base" "$BASE_SHA"
+            (cd "$RUNNER_TEMP/upgrade-base" && bash gradlew --no-daemon :app:assembleDebug)
+            cp "$RUNNER_TEMP/upgrade-base/app/build/outputs/apk/debug/app-debug.apk" app/build/outputs/apk/androidTest/debug/upgrade-from.apk
+          fi
       - name: Feature test APK
         uses: actions/upload-artifact@v4
         with:
           name: swipe-instrumentation-apk
-          path: app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          path: app/build/outputs/apk/androidTest/debug/*.apk
           if-no-files-found: error
           retention-days: 14
       - name: Verification reports
@@ -166,7 +179,22 @@ jobs:
           PY
       - name: Install preview and run feature tests
         run: |
-          "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 install -r delivery/S-Caller-Premium-2.10.10-preview.apk
+          adb=("$ANDROID_HOME/platform-tools/adb" -s emulator-5554)
+          pkg=com.scaller.premium.preview
+          if [[ -f test-apk/upgrade-from.apk ]]; then
+            "${adb[@]}" install test-apk/upgrade-from.apk
+            "${adb[@]}" shell dumpsys package "$pkg" | awk '/versionCode=/ && !seen++ { print }' > qa-results/upgrade-before.txt
+            "${adb[@]}" shell run-as "$pkg" mkdir -p files
+            "${adb[@]}" shell run-as "$pkg" touch files/upgrade-verification
+          fi
+          "${adb[@]}" install -r delivery/S-Caller-Premium-2.10.12-preview.apk
+          if [[ -f test-apk/upgrade-from.apk ]]; then
+            "${adb[@]}" shell run-as "$pkg" ls files/upgrade-verification
+            "${adb[@]}" shell run-as "$pkg" rm files/upgrade-verification
+            "${adb[@]}" shell dumpsys package "$pkg" | awk '/versionCode=/ && !seen++ { print }' > qa-results/upgrade-after.txt
+            test -s qa-results/upgrade-before.txt && test -s qa-results/upgrade-after.txt
+            if cmp -s qa-results/upgrade-before.txt qa-results/upgrade-after.txt; then exit 1; fi
+          fi
           "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 install -r test-apk/app-debug-androidTest.apk
           python3 scripts/run_instrumentation.py --adb "$ANDROID_HOME/platform-tools/adb" --output qa-results
       - name: Exercise real Telecom callbacks
