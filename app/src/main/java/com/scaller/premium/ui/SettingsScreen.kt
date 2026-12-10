@@ -119,6 +119,13 @@ fun SettingsScreen(
         Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("3D-style Caller Poster", style = MaterialTheme.typography.titleMedium)
+                ToggleSetting(
+                    Symbol.CONTACTS,
+                    "3D cartoon when photo is missing",
+                    "Show the blue headphone cartoon. The T-shirt uses A-Z from the saved caller name, or ? for unknown/private numbers. Real photos always take priority.",
+                    settings.cartoonFallbackEnabled,
+                    { preferences.cartoonFallbackEnabled = it },
+                )
                 Text("In Contacts, open a person to choose a poster and separate depth, focus and strength settings for that contact. Regular contact photos still work.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
