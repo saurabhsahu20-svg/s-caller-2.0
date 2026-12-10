@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 
 from emulator_smoke import (CheckFailure, Harness, OUTGOING_NUMBER, PACKAGE, TELEPHONY_SERVICE,
                             matches_test_handle, parse_live_calls, visible_exact_number, incoming_slider,
-                            labelled_text_field, main_keypad_visible, parse_proximity_power_state)
+                            labelled_text_field, main_keypad_visible, parse_proximity_power_state, control)
 
 
 # Actual CallsManager.mCalls line from API 37 run 46017194627. The same call is
@@ -243,10 +243,13 @@ class SpeedDialFixtureBoundaryTest(unittest.TestCase):
             "clickable": "false", "bounds": "[551,2127][805,2337]"})
         label_parent = ET.SubElement(tab, "node", {"package": PACKAGE, "clickable": "false"})
         ET.SubElement(label_parent, "node", {"package": PACKAGE, "text": "Keypad", "clickable": "false"})
-        phone = ET.SubElement(tree, "node", {"package": PACKAGE, "class": "android.widget.EditText",
-            "enabled": "true", "bounds": "[42,327][1038,504]", "text": number})
-        ET.SubElement(phone, "node", {"package": PACKAGE, "text": "Phone number"})
-        labels = ("1 ", "2 ABC", "3 DEF", "4 GHI", "5 JKL", "6 MNO", "7 PQRS", "8 TUV",
+        phone = ET.SubElement(tree, "node", {"package": PACKAGE, "clickable": "true",
+            "enabled": "true", "bounds": "[42,327][1038,504]"})
+        ET.SubElement(phone, "node", {"package": PACKAGE, "content-desc": "Phone number",
+            "bounds": "[42,327][1038,504]"})
+        ET.SubElement(phone, "node", {"package": PACKAGE, "text": number or "Enter a number",
+            "bounds": "[240,350][850,400]"})
+        labels = ("1", "2 ABC", "3 DEF", "4 GHI", "5 JKL", "6 MNO", "7 PQRS", "8 TUV",
                   "9 WXYZ", "Star", "Zero, hold for plus", "Hash")
         for label in (*labels, *(("Clear number",) if number else ())):
             button = ET.SubElement(tree, "node", {"package": PACKAGE, "enabled": "true",
@@ -279,6 +282,15 @@ class SpeedDialFixtureBoundaryTest(unittest.TestCase):
                 tree.append(ET.fromstring(ET.tostring(tree[1])))
             with self.subTest(defect=defect):
                 self.assertFalse(main_keypad_visible(tree))
+
+    def test_disabled_nested_clear_never_resolves_to_clickable_edit_card(self):
+        tree = self.selected_keypad_fixture()
+        disabled = ET.SubElement(tree[1], "node", {"package": PACKAGE, "clickable": "true",
+            "enabled": "false", "bounds": "[54,343][180,469]"})
+        ET.SubElement(disabled, "node", {"package": PACKAGE, "content-desc": "Clear number",
+            "enabled": "true", "bounds": "[85,374][148,437]"})
+        self.assertIsNone(control(tree, "Clear number"))
+        self.assertIsNotNone(control(tree, "1"))
 
     def test_physical_speed_dial_rechecks_disposable_emulator_before_ui_input(self):
         with TemporaryDirectory() as temporary:

@@ -77,6 +77,23 @@ class DialerKeypadActionsTest {
         }
     }
 
+    @Test fun firstDigitOneSurvivesClearingAndDialsOnlyAfterCallTap() {
+        show()
+        val one = compose.onNodeWithContentDescription("1")
+        repeat(2) {
+            compose.onNodeWithContentDescription("Clear number").assertDoesNotExist()
+            one.assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
+            compose.runOnIdle { assertEquals("1", number.value); assertEquals(0, calls) }
+            compose.onNodeWithContentDescription("Clear number").performTouchInput { click() }
+        }
+        for (digit in "15551230005") {
+            compose.onNodeWithTag("dialer-key-$digit").performTouchInput { click() }
+        }
+        compose.runOnIdle { assertEquals("15551230005", number.value); assertEquals(0, calls) }
+        compose.onNodeWithTag("dialer-call").assertIsEnabled().performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1, calls); assertTrue(speedActions.isEmpty()) }
+    }
+
     @Test fun physicalTapAndLongPressHaveSeparateActions_andAEnteredDraftNeverSpeedDials() {
         show()
         compose.onNodeWithText("Hold 2–9 for speed dial").assertIsDisplayed()

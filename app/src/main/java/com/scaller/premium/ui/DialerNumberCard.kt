@@ -84,8 +84,12 @@ internal fun DialerNumberCard(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Row(Modifier.fillMaxSize().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onClear, enabled = number.isNotEmpty()) {
-                        SIcon(Symbol.CLOSE, description = "Clear number")
+                    if (number.isNotEmpty()) {
+                        IconButton(onClick = onClear, modifier = Modifier.size(48.dp)) {
+                            SIcon(Symbol.CLOSE, description = "Clear number")
+                        }
+                    } else {
+                        Spacer(Modifier.size(48.dp))
                     }
                     Column(
                         Modifier.weight(1f).padding(vertical = 5.dp),

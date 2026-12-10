@@ -276,7 +276,13 @@ fun DialerKeypad(
                                                         },
                                                     )
                                                     .semantics {
-                                                        contentDescription = when (digit) { "*" -> "Star"; "#" -> "Hash"; "0" -> "Zero, hold for plus"; else -> "$digit $letters" }
+                                                        contentDescription = when (digit) {
+                                                            "*" -> "Star"
+                                                            "#" -> "Hash"
+                                                            "0" -> "Zero, hold for plus"
+                                                            "1" -> digit
+                                                            else -> "$digit $letters"
+                                                        }
                                                         if (showAssignment && assignment != null) stateDescription = "Speed dial ${assignment.name.ifBlank { assignment.number }}"
                                                     }
                                                     .testTag("dialer-key-$digit"),
