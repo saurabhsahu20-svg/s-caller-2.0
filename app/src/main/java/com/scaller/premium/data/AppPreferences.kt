@@ -23,6 +23,7 @@ data class AppSettings(
     val callerPosterStrength: String = "balanced",
     val spamAlertsEnabled: Boolean = true,
     val showCallerIdentification: Boolean = true,
+    val cartoonFallbackEnabled: Boolean = true,
 )
 
 /** Local options shared by the UI and the system-bound in-call service. */
@@ -85,6 +86,10 @@ class AppPreferences(context: Context) {
         get() = preferences.getBoolean(SHOW_CALLER_IDENTIFICATION, true)
         set(value) { preferences.edit().putBoolean(SHOW_CALLER_IDENTIFICATION, value).apply() }
 
+    var cartoonFallbackEnabled: Boolean
+        get() = preferences.getBoolean(CARTOON_FALLBACK_ENABLED, true)
+        set(value) { preferences.edit().putBoolean(CARTOON_FALLBACK_ENABLED, value).apply() }
+
     var callingSim: CallingSimPreference
         get() {
             val storedMode = preferences.getString("calling_sim_mode", CallingSimMode.SYSTEM.name)
@@ -125,7 +130,7 @@ class AppPreferences(context: Context) {
     fun snapshot() = AppSettings(appearance, swipeEnabled, flipToSilence, announceSavedName, keypadHand,
         favoriteContactIds, callingSim, keypadHaptics, showNumberWithName, callerNameSize,
         outgoingCallStyle, callerPosterDepthEnabled, callerPosterFocus, callerPosterStrength,
-        spamAlertsEnabled, showCallerIdentification)
+        spamAlertsEnabled, showCallerIdentification, cartoonFallbackEnabled)
 
     /** The returned handle keeps the listener alive and must be closed with its owner's lifecycle. */
     fun observe(listener: () -> Unit): AutoCloseable {
@@ -144,6 +149,7 @@ class AppPreferences(context: Context) {
         const val POSTER_STRENGTH = "poster_strength"
         const val SPAM_ALERTS_ENABLED = "spam_alerts_enabled"
         const val SHOW_CALLER_IDENTIFICATION = "show_caller_identification"
+        const val CARTOON_FALLBACK_ENABLED = "cartoon_fallback_enabled"
         private val POSTER_FOCUSES = setOf("top", "center", "bottom")
         private val POSTER_STRENGTHS = setOf("subtle", "balanced", "strong")
         private val OUTGOING_STYLES = setOf("photo", "glass")
